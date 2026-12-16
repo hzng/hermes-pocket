@@ -68,11 +68,16 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private fun runIO(block:()->Unit)=viewModelScope.launch(io) {
         try { block() } catch(e:Exception) {
             if(e is CancellationException) throw e
-            offline(reason(e),e !is IllegalArgumentException && (e !is Status || e.code in 500..599 || e.code==429))
+            offline(reason(e),e !is IllegalArgumentException && e !is PairingProblem && (e !is Status || e.code in 500..599 || e.code==429))
         }
     }
     private fun reason(e:Exception) = when(e) {
-        is Status -> if(e.code==401 || e.code==403) "Sign in again to reconnect." else "Hermes returned HTTP ${e.code}."
+        is Status -> when {
+            e.invalidHost -> "${e.stage} (HTTP 400). Check that the address matches webapp.public_url on the Pi."
+            e.code==401 || e.code==403 || (e.code==400 && e.stage=="Sign-in refresh") ->
+                "Sign in again. ${e.stage} returned HTTP ${e.code}."
+            else -> "${e.stage} returned HTTP ${e.code}."
+        }
         is javax.net.ssl.SSLException -> "Couldn’t verify HTTPS. Check the host certificate."
         is PairingProblem -> e.explanation
         is java.io.IOException -> if(s.route==Route.Internet) "Can’t reach Hermes. Check the tunnel and mobile data." else "Can’t reach Hermes. Check your private network."
@@ -216,14 +221,18 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private fun connect(){
         disconnect()
         s=s.copy(status=if(s.busy) "Checking delivery…" else "Connecting…",error="")
-        val health=network.api("/api/health")
+        val health=network.health()
         s=s.copy(version=health.str("version"))
         socket=network.socket(object:WebSocketListener(){
             override fun onMessage(webSocket:WebSocket,text:String) { runIO {
                 if(socket===webSocket) receive(JSONObject(text))
             } }
             override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?) { runIO {
-                if(socket===webSocket) offline("Connection lost. Checking your chat…",true)
+                if(socket!==webSocket) return@runIO
+                val code=response?.code
+                if(code!=null && code>=300) {
+                    offline(reason(Status(code,"Chat WebSocket upgrade")),code>=500 || code==429)
+                } else offline("Connection lost. Checking your chat…",true)
             } }
             override fun onClosing(webSocket:WebSocket,code:Int,reason:String) { runIO {
                 if(socket===webSocket) offline("Connection closed.",true)

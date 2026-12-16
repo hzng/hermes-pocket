@@ -37,6 +37,9 @@ class GatewayTest {
     @Test fun browserReturnConnectsOnce()=scenario(false,login=Login.Return)
     @Test fun cancelBeforeReturnDoesNotRedeem()=scenario(false,login=Login.Cancel)
     @Test fun expiredCodeShowsRecoveryWithoutRetry()=scenario(false,login=Login.Expired)
+    @Test fun healthRefusalNamesStage()=scenario(false,refusal="/api/health")
+    @Test fun chatTicketRefusalNamesStage()=scenario(false,refusal="/api/auth/ws-ticket")
+    @Test fun upgradeRefusalNamesStage()=scenario(false,refusal="/api/ws")
     private enum class Login { Return, Cancel, Expired }
 
     private fun loginThrough(route:Route,provider:String)=runBlocking<Unit>{
@@ -93,7 +96,7 @@ class GatewayTest {
         }
     }
 
-    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null) = runBlocking {
+    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,refusal:String?=null) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -129,11 +132,16 @@ class GatewayTest {
                     if(login==Login.Expired) return MockResponse().setResponseCode(400)
                     return MockResponse().setBody("""{"provider":"basic","user_id":"test","access_token":"fake"}""")
                 }
-                if(path!="/api/ws" && request.getHeader("Authorization")!="Bearer fake")
-                    return MockResponse().setResponseCode(401)
+                if(path==refusal) return MockResponse().setResponseCode(400).setBody("""{"detail":"private response"}""")
+                if(path=="/api/auth/ws-ticket"){
+                    if(request.method!="POST" || request.getHeader("Authorization")!="Bearer fake" || request.requestUrl!!.query!=null)
+                        return MockResponse().setResponseCode(401)
+                } else if(request.getHeader("Authorization")!=null || request.requestUrl!!.query!=null)
+                    return MockResponse().setResponseCode(400)
                 return when(path){
                     "/api/health" -> MockResponse().setBody(obj("version" to "1.0.3").toString())
-                    "/api/webapp/socket-ticket" -> MockResponse().setBody(obj("ticket" to "t"+tickets.incrementAndGet()).toString())
+                    "/api/webapp/socket-ticket" -> MockResponse().setResponseCode(400)
+                    "/api/auth/ws-ticket" -> MockResponse().setBody(obj("ticket" to "t"+tickets.incrementAndGet()).toString())
                     "/api/ws" -> {
                         val protocol=request.getHeader("Sec-WebSocket-Protocol")
                         if(protocol=="hermes-gateway-v1, hermes-gateway-ticket.t"+tickets.get()) valid.incrementAndGet()
@@ -193,6 +201,19 @@ class GatewayTest {
             first.foreground(true)
             suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
                 withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            if(refusal!=null){
+                val error=waitFor(first){it.error.isNotEmpty()}
+                val stage=when(refusal){
+                    "/api/health" -> "Gateway health check"
+                    "/api/auth/ws-ticket" -> "Chat ticket request"
+                    else -> "Chat WebSocket upgrade"
+                }
+                assertEquals("$stage returned HTTP 400.",error.error)
+                assertEquals("Offline",error.status)
+                assertEquals(0,submitCount.get())
+                assertEquals("fake",db.login().str("access_token"))
+                return@runBlocking
+            }
             if(login!=null) {
                 first.pair("https://pi.test:${server.port}",Route.Private)
                 val url=withTimeout(10000){browser.await()}

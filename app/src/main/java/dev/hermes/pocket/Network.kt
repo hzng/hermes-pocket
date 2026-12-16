@@ -45,23 +45,37 @@ fun pairingOrigin(raw:String,route:Route):String {
         throw PairingProblem("This looks like a private address. Choose Private or enter your tunnel’s HTTPS address.")
     return url
 }
-class Status(val code:Int):IOException()
+class Status(val code:Int, val stage:String, val invalidHost:Boolean=false):IOException()
+private fun stageFor(path:String)=when(path){
+    "/api/health" -> "Gateway health check"
+    "/api/auth/ws-ticket" -> "Chat ticket request"
+    "/auth/native/refresh" -> "Sign-in refresh"
+    "/api/skills", "/api/skills/content" -> "Skills request"
+    else -> "Gateway request"
+}
 class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder()
     .followRedirects(false).retryOnConnectionFailure(false)
     .pingInterval(15,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).build()) {
     private fun post(path:String, data:JSONObject) = Request.Builder().url(path)
         .post(data.toString().toRequestBody("application/json".toMediaType()))
     private fun execute(builder:Request.Builder, transport:OkHttpClient=client):JSONObject = transport.newCall(builder.build()).execute().use {
-        if(!it.isSuccessful) throw Status(it.code)
+        if(!it.isSuccessful) {
+            // Never display response bodies, headers, query strings or one-time credentials.
+            val hostError=it.code==400 && runCatching {
+                JSONObject(it.peekBody(1024).string()).optString("detail").startsWith("Invalid Host header")
+            }.getOrDefault(false)
+            throw Status(it.code,stageFor(it.request.url.encodedPath),hostError)
+        }
         val body=it.body!!.string().trimStart()
         if(body.startsWith("[")) obj("items" to org.json.JSONArray(body)) else JSONObject(body)
     }
-    fun api(path:String, ticket:Boolean=false):JSONObject {
+    fun health()=execute(Request.Builder().url(db["host"]+"/api/health"))
+    fun api(path:String):JSONObject {
         val host=db["host"]
         val token=db.login()
         fun request(t:JSONObject):JSONObject {
             val req=Request.Builder().url(host+path).header("Authorization","Bearer "+t.getString("access_token"))
-            if(ticket) req.post(ByteArray(0).toRequestBody())
+            if(path=="/api/auth/ws-ticket") req.post(ByteArray(0).toRequestBody())
             return execute(req)
         }
         return try { request(token) } catch(e:Status) {
@@ -72,9 +86,10 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
         }
     }
     fun socket(listener:WebSocketListener):WebSocket {
-        val profile=db["profile"]
-        val scope=if(profile.isBlank()) "" else "&profile="+URLEncoder.encode(profile,"UTF-8")
-        val ticket=api("/api/webapp/socket-ticket?socket=gateway$scope",true).getString("ticket")
+        // Same native bearer flow as Desktop. runtime.describe checks the saved
+        // profile before Pocket opens, resumes, or writes to any session.
+        val ticket=api("/api/auth/ws-ticket").str("ticket")
+        if(ticket.isBlank()) throw PairingProblem("The gateway returned an empty chat ticket.")
         val req=Request.Builder().url(db["host"]+"/api/ws")
             .header("Sec-WebSocket-Protocol","hermes-gateway-v1, hermes-gateway-ticket.$ticket").build()
         return client.newWebSocket(req,listener)

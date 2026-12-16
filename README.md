@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.1/HermesPocket-v0.2.1-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.1" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.2/HermesPocket-v0.2.2-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.2" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.1/HermesPocket-v0.2.1-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.1">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.2/HermesPocket-v0.2.2-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.2">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
 </p>
 
 <p align="center">
@@ -47,7 +47,7 @@ Download the APK on a trusted Android device, open it and choose **Install**. La
 
 The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-agent/tree/v1.0.3), with v1.0.4 as a second target.
 
-- [Native authentication](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/routes.py) uses the browser, S256 PKCE, a state-checked 127.0.0.1 callback, token exchange and refresh after HTTP 401. Each connection mints a [Webapp ticket](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/web_routers/webapp.py) for /api/ws.
+- [Native authentication](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/routes.py) uses the browser, S256 PKCE, a state-checked 127.0.0.1 callback, token exchange and refresh after HTTP 401. Each connection checks the public /api/health endpoint, then requests a one-time ticket with POST /api/auth/ws-ticket, as in [Hermes Desktop](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/apps/desktop/electron/oauth-rest-request.ts). Pocket sends the ticket in the /api/ws subprotocol and verifies the saved profile before resuming the chat.
 - [Owner RPCs](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_controls.py) include runtime.describe, client.capabilities, session.create, session.events.since, session.resume, prompt.submit and prompt.receipt. Stop uses prompt.cancel scoped to the admission. The Pi handles interruption of a started turn and cancellation of a queued turn.
 - A pre-send SQLite commit records the frozen text, mobile session, submission ID and replay checkpoint. Account, HTTPS origin and profile remain pinned. Acknowledgements supply a separate admission ID. The app checks matching pending input IDs, replayed persisted turn IDs, receipts and stored user metadata. It never matches on question text. Local history survives compaction. A replay gap can lose interim deltas or tool labels.
 - **Acceptance unconfirmed** keeps the original row. **Check again** reads the owner without another submit. An unknown outcome or inconclusive read blocks further sends. Review the mobile session on the Pi before resolving it. There is no automatic retry or claim of exactly-once execution when the host itself fails.
