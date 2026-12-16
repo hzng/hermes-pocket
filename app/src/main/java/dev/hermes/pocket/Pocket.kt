@@ -665,8 +665,9 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     // The native socket uses the gateway's launch profile. Its profile_id can be
     // an absolute directory, not the profile name expected by the HTTP API.
-    fun skills()=runIO {
-        s=s.copy(tab=Tab.Skills,skillStatus="Reading the library…",detail=null,skillBody="")
+    fun skills(forMention:Boolean=false)=runIO {
+        if(!forMention) s=s.copy(tab=Tab.Skills,detail=null,skillBody="")
+        s=s.copy(skillStatus="Reading the library…")
         if(s.preview){
             val samples=s.skills.ifEmpty { listOf(Skill("obsidian","Find and edit Markdown notes",true,"bundled"),
                 Skill("web-research","Collect and compare sources",true,"bundled")) }

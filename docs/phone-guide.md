@@ -1,15 +1,24 @@
 # Hermes Pocket on Android
 
-Install the [v0.3.0 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.3.0/HermesPocket-v0.3.0-debug.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private**.
+Install the [v0.4.0 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.4.0/HermesPocket-v0.4.0-debug.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private**.
 
 ## Everyday use
 
 - **Chat** keeps a single timeline on this phone. Tap a faint tool row to expand it or tap a link label to open its destination. Check the destination host in Sources when unsure. Type `/` for live suggestions. Use `/model` for this session, `/connectors` for connected services, `/compress` to summarize context or `/new` to start fresh. Some interactive commands require the Webapp.
 - **Skills** searches the current library and opens skill instructions. Confirming a toggle changes that skill on the Pi for this profile. Other clients can be affected.
-- **Vault** browses, creates and edits Markdown after the one-time setup below. Search filters loaded paths. Load more for larger vaults. Save before leaving the app. An unsaved draft can survive tab changes but can be lost if Android stops the process.
+- Tap **@** or type `@` at the start of a word to search loaded note paths and enabled skills. Add up to five, tap a chip to remove it, and press Send to share the names and paths as text. Hermes can use its own configured tools to read the referenced notes.
+- Tap the **mascot at the top left of Chat** or use `/vault`. **Vault** browses, creates and edits Markdown after the one-time setup below. Search filters loaded paths. Load more for larger vaults. Save before leaving the app. An unsaved draft can survive tab changes but can be lost if Android stops the process.
 - **Setup** shows connection details, checks provider readiness on request, changes the session model and offers a separate confirmed default for new chats. Keep provider sign-in and advanced settings on the host or in its Webapp. Pocket has no general remote shell.
 - **Android Share** accepts plain text, including URLs. Choose Hermes Pocket, then **Ask Hermes** or **Save to Obsidian**. Review the draft before pressing Send or Save. An existing note draft must be closed before creating another.
 - Turn on **Setup → Approval alerts** and allow Android notifications. During a request Pocket can keep the connection open for up to 30 minutes. A generic notification opens the chat for a decision or answer. Review tool details there. Unsupported approval types need the Webapp. This relies on the app staying alive and connected. A killed process, Android background limits or lost connectivity can interrupt alerts. Reliable alerts after process death would need a push service or another always-on component.
+
+## Explore your notes
+
+Tree shows nested folders. Tap a folder to fold or expand it. Search expands matching paths. Tap a file to edit it.
+
+Graph reads up to 32 source notes per group from the installed Pocket Notes plugin. It resolves common wiki links and Markdown links against loaded paths, including links to other groups. A view shows at most 48 nodes and 144 connections. Load more notes for links beyond the current directory listing. Tap a node and then Open, drag to pan, or pinch to zoom. Search narrows the source notes. Use Refresh after editing elsewhere.
+
+Graph reads note bodies into memory on the phone and keeps a small cache of link targets. The graph sends no note content to the model. It can miss ambiguous titles, complex Markdown, links inside oversized notes and backlinks from other groups.
 
 ## Connect Obsidian
 
@@ -31,7 +40,7 @@ hermes plugins enable pocketnotes
 hermes gateway restart
 ```
 
-5. Reconnect in Pocket and open **Vault**. Test with a throwaway note first. To remove access, run `hermes plugins disable pocketnotes` and restart the gateway. No new port, domain or password is needed.
+5. Reconnect in Pocket and tap the mascot in **Chat** to open **Vault**. Test with a throwaway note first. To remove access, run `hermes plugins disable pocketnotes` and restart the gateway. No new port, domain or password is needed.
 
 Use relative Markdown paths in existing folders. Hidden paths, links and parent traversal are blocked. Only UTF-8 Markdown up to 192 KiB is editable. Each save checks a hash of the original file. If Obsidian saved first, Pocket keeps your draft and offers **Save as copy** or reload. Choose a new filename and press Save to keep both. These checks cannot prevent a separate editor writing at the exact instant of replacement. If the connection drops during Save, check the file on the Pi before retrying.
 

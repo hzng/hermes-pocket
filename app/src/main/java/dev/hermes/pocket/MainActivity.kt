@@ -23,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -184,6 +186,14 @@ class MainActivity:ComponentActivity() {
 @Composable internal fun Chat(s:Screen,vm:Pocket){
     val scroll=rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
+    var references by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val composer=remember {FocusRequester()}
+    var deck by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    fun openMentions(){
+        query=""
+        deck=true
+    }
     val keyboard=LocalSoftwareKeyboardController.current
     val last=s.last
     val mood=if(s.mood==Mood.Idle && draft.isNotEmpty()) Mood.Curious else s.mood
@@ -206,7 +216,10 @@ class MainActivity:ComponentActivity() {
     }
     Column(Modifier.fillMaxSize().widthIn(max=720.dp).padding(horizontal=18.dp)){
         Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-            Sprig(mood,Modifier.size(54.dp))
+            Box(Modifier.size(54.dp).clip(CircleShape)
+                .clickable(onClickLabel="Open Obsidian vault"){keyboard?.hide(); vm.navigate(Tab.Vault)}){
+                Sprig(mood,Modifier.fillMaxSize())
+            }
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)){
                 Text("Hermes",fontSize=21.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.SemiBold)
@@ -237,19 +250,35 @@ class MainActivity:ComponentActivity() {
         }
         val challenge=s.challenge
         if(challenge!=null) Approval(challenge,vm)
-        if(s.options.isNotEmpty()) Suggestions(s.options) { item ->
+        if(deck) MentionDeck(s,vm,references,query,{query=it},{deck=false}){reference ->
+            references=references+reference
+            deck=false
+            composer.requestFocus()
+        }
+        if(!deck && s.options.isNotEmpty()) Suggestions(s.options) { item ->
             if(item.value in listOf("/model","/new","/skills","/connectors","/vault","/setup","/compress") && !s.busy){
                 vm.send(item.value); draft=""; keyboard?.hide()
             } else draft=item.value+" "
         }
         Column(Modifier.padding(vertical=10.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Card)
             .border(1.dp,Line,RoundedCornerShape(26.dp)).padding(10.dp)){
-            BasicTextField(draft,{draft=it},Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=9.dp),
+            if(references.isNotEmpty()) MentionChips(references){ref ->
+                references=references-ref
+            }
+            BasicTextField(draft,{text ->
+                if(s.ready && references.size<5 && text==draft+"@" && !draft.startsWith('/') &&
+                    (draft.isEmpty() || draft.last().isWhitespace())) openMentions()
+                else draft=text
+            },Modifier.fillMaxWidth().focusRequester(composer).padding(horizontal=9.dp,vertical=9.dp),
                 cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=17.sp,lineHeight=23.sp),
                 maxLines=5,decorationBox={field-> Box { if(draft.isEmpty()) Text("Message Hermes",color=Muted,fontSize=17.sp); field() } })
             Row(verticalAlignment=Alignment.CenterVertically){
                 IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=draft.isEmpty() || draft.startsWith("/"),modifier=Modifier.semantics { contentDescription="Slash commands" }){
                     Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
+                }
+                IconButton({if(deck) deck=false else openMentions()},enabled=s.ready && references.size<5 && !draft.startsWith("/"),
+                    modifier=Modifier.semantics {contentDescription="Mention notes or skills"}){
+                    Text("@",fontSize=21.sp,color=if(deck)Lime else Muted)
                 }
                 Box(Modifier.weight(1f)) {
                     TextButton({vm.models()},enabled=s.ready && !s.busy){
@@ -260,7 +289,14 @@ class MainActivity:ComponentActivity() {
                 val stop=s.busy && last?.review==false
                 val enabled=s.ready && (if(stop) last!!.admission.isNotEmpty() else !s.busy && draft.isNotBlank())
                 SubmitButton(stop,enabled) {
-                    if(stop) vm.stop() else { vm.send(draft); draft=""; keyboard?.hide() }
+                    if(stop) vm.stop() else {
+                        val command=draft.trimStart().startsWith("/")
+                        vm.send(withReferences(draft,references))
+                        if(!command) references=emptyList()
+                        deck=false
+                        draft=""
+                        keyboard?.hide()
+                    }
                 }
             }
         }

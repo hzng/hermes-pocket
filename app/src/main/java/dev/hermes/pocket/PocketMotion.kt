@@ -42,28 +42,57 @@ internal fun FloatingLines(){
         Triple(2f,.15f,Color(0xFF65E9CC)),
         Triple(1.5f,.2f,Lime)) }
     val path=remember { Path() }
+    // All 36 contours sample the same x coordinates. Cache their spatial
+    // terms so each moving phase only needs one sine and cosine per contour.
+    val waveTable=remember {
+        listOf(1f,1.2f,.6f).map {frequency ->
+            val x=FloatArray(65){(it/64f-.5f)*4.8f*frequency}
+            FloatArray(65){sin(x[it])} to FloatArray(65){cos(x[it])}
+        }
+    }
+    val spacing=remember {FloatArray(65)}
+    val bend=remember {FloatArray(65)}
+    val gradients=remember { waves.map { (_,_,tone) ->
+        Brush.horizontalGradient(0f to tone.copy(.58f),.29f to tone.copy(.9f),
+            .5f to tone.copy(.1f),.73f to tone.copy(.88f),1f to tone.copy(.55f))
+    }}
     Canvas(Modifier.fillMaxSize()){
         val t=flow*2f*PI.toFloat()
         val w=size.width
         val h=size.height
+        val (sinX,cosX)=waveTable[0]
+        val (sinCurl,cosCurl)=waveTable[1]
+        val (sinRipple,cosRipple)=waveTable[2]
         for((layer,wave) in waves.withIndex()){
             val (offset,step,tone)=wave
             val middle=h*(.42f+.094f*layer)
             drawRect(Brush.radialGradient(listOf(tone.copy(.112f),Color.Transparent),
                 Offset(w*(.2f+layer*.3f),middle),h*.38f))
-            val color=Brush.horizontalGradient(0f to tone.copy(.58f),.29f to tone.copy(.9f),
-                .5f to tone.copy(.1f),.73f to tone.copy(.88f),1f to tone.copy(.55f))
+            val color=gradients[layer]
+            val drift=sin(t+layer)*.68f
+            val curlPhase=layer*1.26f+t
+            val curlCos=cos(curlPhase)
+            val curlSin=sin(curlPhase)
+            val gapCos=cos(t+layer)
+            val gapSin=sin(t+layer)
+            val rippleCos=cos(layer+t*2f)
+            val rippleSin=sin(layer+t*2f)
+            for(j in bend.indices){
+                bend[j]=.07f*(sinRipple[j]*rippleCos+cosRipple[j]*rippleSin)+
+                    .083f*(cosCurl[j]*curlCos-sinCurl[j]*curlSin)
+                spacing[j]=.009f*(cosCurl[j]*gapCos-sinCurl[j]*gapSin)
+            }
             for(i in 0..11){
                 val shift=offset+step*i
-                val phase=shift+i*.032f+sin(t+layer)*.68f
+                val phase=shift+i*.032f+drift
                 val amp=sin(shift+t*2f)*.074f
+                val a=cos(phase)*amp
+                val b=sin(phase)*amp
+                val gap=i-5.5f
                 path.reset()
                 for(j in 0..64){
                     val u=j/64f
-                    val x=(u-.5f)*4.8f
-                    val curl=sin(x+phase)*amp + cos(x*1.2f+layer*1.26f+t)*.083f
-                    val gap=(i-5.5f)*.009f*cos(1.2f*x+.5f*t*2f+layer)
-                    val y=middle+h*(curl+gap+.07f*sin(x*.6f+layer+t*2f))
+                    val y=middle+h*(sinX[j]*a+cosX[j]*b+bend[j]+gap*spacing[j])
                     if(j==0) path.moveTo(0f,y) else path.lineTo(u*w,y)
                 }
                 val intensity=(1f-abs(i-5.5f)/7f)*(if(layer==0) .68f else .87f)

@@ -48,18 +48,14 @@ private val Amber=Color(0xFFFFBD94)
                 }
             }
         }
-        if(WindowInsets.ime.getBottom(LocalDensity.current)==0){
+        if(s.tab!=Tab.Vault && WindowInsets.ime.getBottom(LocalDensity.current)==0){
             HorizontalDivider(color=Line)
             Row(Modifier.fillMaxWidth().background(Page).padding(vertical=4.dp,horizontal=8.dp)){
-                Tab.entries.forEach { tab ->
+                val destinations=remember { listOf(Tab.Chat to Icons.Default.Home,
+                    Tab.Skills to Icons.AutoMirrored.Filled.List,Tab.Setup to Icons.Default.Settings) }
+                destinations.forEach { (tab,icon) ->
                     val selected=s.tab==tab
                     val tint=if(selected)Lime else Muted
-                    val icon=when(tab){
-                        Tab.Chat -> Icons.Default.Home
-                        Tab.Skills -> Icons.AutoMirrored.Filled.List
-                        Tab.Vault -> Icons.Default.Edit
-                        Tab.Setup -> Icons.Default.Settings
-                    }
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                         .background(if(selected)Lime.copy(.075f) else Color.Transparent)
                         .clickable { keyboard?.hide();if(!selected)vm.navigate(tab) }.padding(vertical=8.dp),
@@ -161,16 +157,25 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
 @Composable private fun VaultPage(s:Screen,vm:Pocket,v:Vault){
     val notes=vm.notes
     val n=v.note
+    val browserState=rememberSaveableStateHolder()
     var search by rememberSaveable {mutableStateOf("")}
     var discard by remember {mutableStateOf(false)}
     val close={ if(n?.dirty==true) discard=true else notes.close() }
     BackHandler(n!=null){close()}
-    LaunchedEffect(s.ready,n==null){
-        if(s.ready && n==null && !v.loading) notes.list()
+    LaunchedEffect(s.ready){
+        if(s.ready && n==null && !v.loading && v.name.isEmpty()) notes.list()
     }
     Column(Modifier.widthIn(max=720.dp).fillMaxSize().padding(horizontal=20.dp)){
         if(n==null){
-            Heading("Obsidian",v.name.ifBlank {if(s.ready)"Personal vault" else "Offline"},"New note"){notes.create()}
+            Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+                IconButton({vm.navigate(Tab.Chat)}){ Icon(Icons.Default.KeyboardArrowLeft,"Back to chat") }
+                Column(Modifier.weight(1f)){
+                    Text("Vault",fontSize=24.sp,fontWeight=FontWeight.SemiBold)
+                    Text(v.name.ifBlank {if(s.ready)"Obsidian" else "Offline"},color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                IconButton({notes.list()},enabled=s.ready && !v.loading){Icon(Icons.Default.Refresh,"Refresh vault",tint=Muted)}
+                TextButton({notes.create()},enabled=!v.loading){Text("New note")}
+            }
             Search(search,"Find a note by path"){search=it}
         }else{
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
@@ -203,18 +208,8 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
                 confirmButton={TextButton({discard=false;notes.close()}){Text("Discard")}},
                 dismissButton={TextButton({discard=false}){Text("Keep editing")}})
         }else{
-            val filtered=v.paths.filter{it.contains(search,true)}
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                Text("${filtered.size} "+(if(filtered.size==1)"note" else "notes")+if(v.more)" loaded" else "",color=Muted)
-                TextButton({notes.list()},enabled=s.ready && !v.loading){Text("Refresh")}
-            }
-            LazyColumn {
-                items(filtered){path ->
-                    Entry(path.substringAfterLast('/').substringBeforeLast('.'),path.substringBeforeLast('/',"")) {
-                        if(s.ready && !v.loading) notes.read(path)
-                    }
-                }
-                if(v.more)item{TextButton({notes.list(true)},enabled=!v.loading && s.ready){Text("Load more notes")}}
+            browserState.SaveableStateProvider("browser"){
+                VaultBrowser(notes,v,search,s.ready && !v.loading)
             }
         }
     }

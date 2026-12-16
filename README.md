@@ -3,26 +3,27 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.3.0/HermesPocket-v0.3.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.3.0" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.4.0/HermesPocket-v0.4.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.4.0" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.3.0/HermesPocket-v0.3.0-debug.apk">Download APK</a></strong> · Android 8+ · 10 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.3.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.4.0/HermesPocket-v0.4.0-debug.apk">Download APK</a></strong> · Android 8+ · 10.2 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.4.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
   <img src="docs/chat.png" alt="One chat with collapsed tool activity and linked text" width="23%">
-  <img src="docs/skills.png" alt="Search the skills on your Pi" width="23%">
-  <img src="docs/editor.png" alt="Edit a Markdown note in the selected vault" width="23%">
-  <img src="docs/setup.png" alt="Model and context settings in offline preview" width="23%">
+  <img src="docs/deck.png" alt="Mention notes and skills" width="23%">
+  <img src="docs/tree.png" alt="Expandable folder tree" width="23%">
+  <img src="docs/graph.png" alt="Interactive Obsidian link graph in offline preview" width="23%">
 </p>
 
 ## What you can do
 
 - **Chat** keeps one visible conversation through model changes, compaction and fresh contexts. Stream replies, expand tool details, follow links and type `/` for suggestions. A dropped connection triggers delivery checks before any retry.
+- Type `@` or tap **@** to add up to five note paths and enabled skill names to your message. Review the chips before sending.
 - **Skills** lets you search your library, inspect instructions and confirm changes to enabled skills.
-- **Vault** lets you browse, create and edit Obsidian notes with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable this tab.
+- Tap the **mascot in Chat** to open **Vault**. Browse the folder tree, explore note links in Graph, or edit Markdown with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable vault access. Existing v0.3.0 plugins work as installed.
 - **Setup** shows version and profile, checks the provider and runtime, separates available models from connected apps, and lets you set the profile default with confirmation.
 - **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Approval alerts** watch active requests for up to 30 minutes while the app stays alive and connected.
 
@@ -85,7 +86,7 @@ Test the optional plugin on Linux with `python3 -B -m unittest discover -s pi`. 
 
 ## Interface and motion
 
-The app adapts nine public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. The [component review](design/React-Bits-review.md) covers the full public source snapshot. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
+The app adapts twelve public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. The [component review](design/React-Bits-review.md) covers the full public source snapshot. [Mention Deck](https://reactbits.dev/micro/mention-deck), [Branched Menu](https://reactbits.dev/micro/branched-menu) and [Aero Shards](https://reactbits.dev/backgrounds/aero-shards) inspired the composer and vault. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
 
 Output supports headings, simple numbered and bulleted lists, quotes, bold, inline code, copyable fenced code, and labeled web links. It is a Markdown subset. Unsupported syntax may appear literally. Source initials are local. Expanding sources shows destination hosts. Only following a link opens the browser. The working timer measures elapsed time on the phone since Send, including disconnection.
 

@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
+import kotlinx.coroutines.*
+import kotlin.coroutines.resume
 
 data class Note(val path:String="", val text:String="", val version:String="",val dirty:Boolean=false)
 data class Vault(val name:String="",val paths:List<String> = emptyList(),val more:Boolean=false,
@@ -28,9 +30,47 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
     private val state=MutableStateFlow(Vault())
     val ui=state.asStateFlow()
     private var serial=0L
-    private val samples=mutableMapOf("Travel/Kyoto.md" to "# Kyoto\n\n- Fushimi Inari before breakfast\n- Nishiki Market at noon")
+    private val samples=linkedMapOf(
+        "Travel/Kyoto.md" to "# Kyoto\n\n- Fushimi Inari before breakfast\n- Nishiki Market at noon\n\n[[Japan]] · [[Food map]] · [[Packing list]] · [[Photo walk]]",
+        "Travel/Japan.md" to "Stops: [[Kyoto]], [[Osaka]] and [[Tokyo]]. See [[Rail passes]] and [[Budget]].",
+        "Travel/Osaka.md" to "[[Food map]] · [[Rail passes]]",
+        "Travel/Tokyo.md" to "[[Photo walk]] · [[Rail passes]]",
+        "Travel/Planning/Rail passes.md" to "[[Budget]]",
+        "Travel/Planning/Packing list.md" to "[[Camera kit]] · [[Japan]]",
+        "Travel/Planning/Budget.md" to "[[Food map]]",
+        "Ideas/Food map.md" to "[Kyoto](../Travel/Kyoto.md) · [[Tokyo]]",
+        "Ideas/Photo walk.md" to "[[Camera kit]] · [[Osaka]]",
+        "Ideas/Camera kit.md" to "[[Tokyo]]",
+        "Weekend.md" to "[[Kyoto]] · [[Japan]] · [[Photo walk]]"
+    )
+    private val links=object:LinkedHashMap<String,List<String>>(80,0.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,List<String>>?)=size>108
+    }
+    private var indexVersion=0L
+    private fun invalidateLinks(){
+        indexVersion++
+        links.clear()
+    }
+    // Graph reads share the authenticated plugin but never touch the editor or chat.
+    // Keep only the outgoing link targets in memory, with a small LRU limit.
+    suspend fun targets(path:String):List<String>? {
+        links[path]?.let { return it }
+        val generation=indexVersion
+        val body=if(preview) samples[path] else withTimeoutOrNull(12000) {
+            suspendCancellableCoroutine<String?> { wait ->
+                request(obj("op" to "read","path" to path)){response ->
+                    if(wait.isActive) wait.resume(if(response.has("text"))response.str("text") else null)
+                }
+            }
+        }
+        if(body==null) return null
+        val found=withContext(Dispatchers.Default){ noteTargets(body) }
+        if(generation!=indexVersion) return null
+        links[path]=found
+        return found
+    }
     var preview=false
-    fun reset(){ serial++; state.value=Vault(); preview=false }
+    fun reset(){ serial++; invalidateLinks(); state.value=Vault(); preview=false }
     fun interrupted(){
         if(state.value.loading){
             serial++
@@ -64,6 +104,8 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
     }
     fun list(next:Boolean=false){
         val old=state.value
+        if(old.note!=null || old.loading) return
+        if(!next) invalidateLinks()
         val existing=if(next)old.paths else emptyList()
         call(obj("op" to "list","offset" to existing.size)){r ->
             state.update { it.copy(name=r.str("vault"),paths=(existing+r.strings("paths")).distinct(),
@@ -97,6 +139,7 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
             return
         }
         call(obj("op" to "save","path" to path,"text" to n.text,"version" to n.version)){r ->
+            invalidateLinks()
             val v=r.str("version")
             if(v.isBlank()) state.update{it.copy(loading=false,problem="Save not confirmed. Check the vault first.")}
             else state.update {it.copy(note=Note(path,n.text,v),loading=false,notice=if(preview)"Saved in preview" else "Saved to Obsidian",

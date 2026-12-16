@@ -24,11 +24,33 @@ private class Rig(data: JSONArray) {
             FloatArray(path.length()) { path.getDouble(it).toFloat() }
         }
     }
-    val path = Path()
+    private val paths = Array(3){ Path() }
+    private val weights = Array(3){ FloatArray(poses.size){Float.NaN} }
+    private var lastTint=Color.Unspecified
+    private lateinit var finish:Brush
+    fun fill(tint:Color):Brush {
+        if(lastTint!=tint){
+            finish=Brush.linearGradient(listOf(lerp(tint,Color.White,.23f),tint,lerp(tint,Ink,.1f)),
+                Offset(150f,130f),Offset(335f,429f))
+            lastTint=tint
+        }
+        return finish
+    }
     fun shape(part: Int, mix: List<State<Float>>): Path {
+        val path=paths[part]
+        val current=weights[part]
+        var changed=false
+        for(i in current.indices){
+            val next=mix[i].value
+            if(current[i]!=next){
+                current[i]=next
+                changed=true
+            }
+        }
+        if(!changed)return path
         fun point(i: Int): Float {
             var value = 0f
-            for (j in poses.indices) value += poses[j][part][i] * mix[j].value
+            for (j in poses.indices) value += poses[j][part][i] * current[j]
             return value
         }
         path.reset()
@@ -71,7 +93,7 @@ fun Sprig(mood: Mood, modifier: Modifier) {
             scale(scale,scale,Offset.Zero)
             translate(-280f+x,-280f+y)
         }) {
-            drawPath(rig.shape(0,mix), Brush.linearGradient(listOf(lerp(tint,Color.White,.23f),tint,lerp(tint,Ink,.1f)), Offset(150f,130f),Offset(335f,429f)))
+            drawPath(rig.shape(0,mix),rig.fill(tint))
             for (side in 1..2) {
                 val eye = rig.shape(side,mix)
                 val at = eye.getBounds().center
