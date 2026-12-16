@@ -1,0 +1,498 @@
+package dev.hermes.pocket
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.*
+import org.json.JSONObject
+import java.net.*
+import kotlin.math.min
+
+data class Item(val title:String,val detail:String="",val value:String=title)
+data class Panel(val title:String,val items:List<Item> = emptyList(),val note:String="")
+data class Screen(
+    val host:String="", val preview:Boolean=false, val ready:Boolean=false, val login:Boolean=false,
+    val status:String="Starting…", val version:String="", val profile:String="", val model:String="",
+    val turns:List<Turn> = emptyList(), val activity:String="", val success:Boolean=false,
+    val options:List<Item> = emptyList(), val panel:Panel?=null, val challenge:JSONObject?=null,
+    val error:String="", val needsLogin:Boolean=false, val pendingDraft:String=""
+) {
+    val last get() = turns.lastOrNull()
+    val busy get() = last?.busy==true
+    val mood get() = when {
+        error.isNotEmpty() || last?.review==true || last?.phase==Phase.Failed -> Mood.Error
+        challenge!=null -> Mood.Curious
+        busy || login -> Mood.Thinking
+        success -> Mood.Success
+        else -> Mood.Idle
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Store(app),
+    private val network:Network=Network(db)):AndroidViewModel(app) {
+    private val io=Dispatchers.IO.limitedParallelism(1)
+    private val state=MutableStateFlow(Screen())
+    val ui=state.asStateFlow()
+    private var s:Screen
+        get()=state.value
+        set(value){ state.value=value }
+    private var socket:WebSocket?=null
+    private var listener:ServerSocket?=null
+    private var session=""
+    private var epoch=""
+    private var sequence=0L
+    private var revision=0L
+    private var generation=0L
+    private var active=false
+    private var retries=0
+    private var reconnect:Job?=null
+    private var completion:Job?=null
+    private var handshake:Job?=null
+    private var polling:Job?=null
+    private var catalog=listOf<Item>()
+    private val early=mutableListOf<JSONObject>()
+    private val callbacks=mutableMapOf<String,(JSONObject?)->Unit>()
+
+    private fun runIO(block:()->Unit)=viewModelScope.launch(io) {
+        try { block() } catch(e:Exception) {
+            if(e is CancellationException) throw e
+            offline(reason(e),e !is IllegalArgumentException && e !is Status)
+        }
+    }
+    private fun reason(e:Exception) = when(e) {
+        is Status -> if(e.code==401 || e.code==403) "Sign in again to reconnect." else "Hermes returned HTTP ${e.code}."
+        is javax.net.ssl.SSLException -> "Couldn’t verify HTTPS. Check the host certificate."
+        is java.io.IOException -> "Can’t reach Hermes. Check your private network."
+        is IllegalArgumentException -> "Check the HTTPS address, account and active profile."
+        is android.database.SQLException -> "Couldn’t save this chat. Check phone storage."
+        else -> "Couldn’t read the Hermes response. Check the server version."
+    }
+    init {
+        runIO {
+            session=db["session"]
+            s=s.copy(host=db["host"],turns=db.history(),profile=db["profile"],model=db["model"],
+                status="Offline",needsLogin=db["host"].isNotEmpty() && db["login"].isEmpty())
+        }
+    }
+    fun foreground(on:Boolean)=runIO {
+        active=on
+        if(!s.preview && !s.login && s.host.isNotEmpty()){
+            if(on && !s.needsLogin) connect() else if(!on) disconnect()
+        }
+    }
+    fun share(text:String)=runIO { s=s.copy(pendingDraft=text) }
+    fun consumeShare()=runIO { s=s.copy(pendingDraft="") }
+
+    fun pair(raw:String)=runIO {
+        if(s.login || s.preview) return@runIO
+        val host=runCatching { origin(raw) }.getOrNull()
+        if(host==null || (s.host.isNotBlank() && host!=s.host)){
+            s=s.copy(error="Enter your Hermes HTTPS origin without a path.")
+            return@runIO
+        }
+        disconnect()
+        val server=ServerSocket(0,4,InetAddress.getByName("127.0.0.1"))
+        listener=server
+        s=s.copy(login=true,error="",status="Waiting for browser")
+        viewModelScope.launch(Dispatchers.IO) {
+            val result=runCatching { server.use {
+                network.signIn(host,server) { url ->
+                    getApplication<Application>().startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            } }
+            runIO {
+                if(listener!==server) return@runIO
+                listener=null
+                s=s.copy(login=false,status="Offline")
+                result.onSuccess {
+                    db.seal(host,it)
+                    s=s.copy(host=host,needsLogin=false)
+                    if(active) connect()
+                }.onFailure { s=s.copy(error="Sign-in didn’t finish. Check Basic sign-in on your Pi and try again.") }
+            }
+        }
+    }
+    fun cancelLogin()=runIO { listener?.close(); listener=null; s=s.copy(login=false,status="Offline") }
+    fun forget()=runIO {
+        disconnect()
+        listener?.close()
+        listener=null
+        if(!s.preview) db.reset()
+        session=""
+        catalog=emptyList()
+        s=Screen(status="Offline")
+    }
+    fun check()=runIO { if(!s.preview) connect() }
+    private fun disconnect(){
+        reconnect?.cancel()
+        handshake?.cancel()
+        polling?.cancel()
+        completion?.cancel()
+        socket?.cancel()
+        socket=null
+        callbacks.clear()
+        early.clear()
+        s=s.copy(ready=false,challenge=null,status="Offline",activity="",options=emptyList())
+    }
+    private fun offline(msg:String, retry:Boolean){
+        disconnect()
+        s=s.copy(error=msg,needsLogin=msg.startsWith("Sign in"),status=if(retry) "Reconnecting…" else "Offline")
+        if(active && retry && s.host.isNotEmpty()) reconnect=viewModelScope.launch(io){
+            delay(min(30000L,1500L shl min(retries++,5)))
+            if(active) check()
+        }
+    }
+    private fun connect(){
+        disconnect()
+        s=s.copy(status=if(s.busy) "Checking delivery…" else "Connecting…",error="")
+        val health=network.api("/api/health")
+        s=s.copy(version=health.str("version"))
+        socket=network.socket(object:WebSocketListener(){
+            override fun onMessage(webSocket:WebSocket,text:String) { runIO {
+                if(socket===webSocket) receive(JSONObject(text))
+            } }
+            override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?) { runIO {
+                if(socket===webSocket) offline("Connection lost. Checking your chat…",true)
+            } }
+            override fun onClosing(webSocket:WebSocket,code:Int,reason:String) { runIO {
+                if(socket===webSocket) offline("Connection closed.",true)
+            } }
+        })
+        handshake=viewModelScope.launch(io){
+            delay(30000)
+            if(!s.ready) offline("Hermes didn’t finish connecting.",true)
+        }
+    }
+    private fun rpc(method:String, params:JSONObject=obj(), reply:(JSONObject?)->Unit){
+        val id=newId()
+        callbacks[id]=reply
+        if(socket?.send(obj("jsonrpc" to "2.0","method" to method,"params" to params,"id" to id).toString())!=true){
+            offline("Connection lost.",true)
+            return
+        }
+        viewModelScope.launch(io){
+            delay(30000)
+            if(callbacks.containsKey(id)) offline("Hermes didn’t acknowledge $method.",true)
+        }
+    }
+    private fun receive(frame:JSONObject){
+        if(frame.str("method")!="event"){
+            callbacks.remove(frame.str("id"))?.invoke(frame.optJSONObject("result"))
+            return
+        }
+        val e=frame.getJSONObject("params")
+        val p=e.optJSONObject("payload") ?: obj()
+        if(e.str("type")=="gateway.ready"){
+            if(!p.optBoolean("session_authority")) return offline("Enable Hermes session authority on this server.",false)
+            rpc("runtime.describe"){ desc ->
+                val caps=desc?.strings("capabilities").orEmpty()
+                if(desc==null || "durable-admission-v1" !in caps || "event-replay-v1" !in caps ||
+                    "gui" !in desc.getJSONObject("session_create").strings("sources"))
+                    return@rpc offline("Hermes doesn’t support durable mobile chat.",false)
+                val profile=desc.getString("profile_id")
+                require(s.profile.isEmpty() || profile==s.profile)
+                db["profile"]=profile
+                s=s.copy(profile=profile)
+                val label=obj("name" to "hermes-pocket","kind" to "mobile")
+                val client=obj("server_requests" to false)
+                if("client-identity-v1" in caps) client.put("client",label)
+                rpc("client.capabilities",client) { answer ->
+                    if(answer==null) offline("Client negotiation failed.",false)
+                    else if(session.isBlank()) {
+                        val request=db["create"].ifEmpty { newId().also { db["create"]=it } }
+                        val fields=obj("request_id" to request,"source" to "gui")
+                        if("session-client-v1" in caps) fields.put("client",label)
+                        rpc("session.create",fields){ attach(it,emptyList()) }
+                    } else restore()
+                }
+            }
+            return
+        }
+        if(e.str("session_id")!=session || session.isBlank()) return
+        if(e.str("type")=="session.replay_gap") return offline("Catching up…",true)
+        if(!s.ready) { early.add(e); return }
+        live(e)
+    }
+    private fun restore(){
+        val t=s.last?.takeIf { it.busy }
+        if(t==null) { resume(emptyList()); return }
+        rpc("session.events.since",obj("session_id" to session,"last_sequence" to t.cursor,"replay_epoch" to t.epoch)){ r ->
+            resume(if(r==null || r.optBoolean("snapshot_required") || r.str("replay_epoch")!=t.epoch)
+                emptyList() else r.rows("events").map { it.optJSONObject("params") ?: it })
+        }
+    }
+    private fun resume(events:List<JSONObject>) {
+        rpc("session.resume",obj("session_id" to session,"omit_messages" to !s.busy)){ attach(it,events) }
+    }
+    private fun attach(snapshot:JSONObject?, events:List<JSONObject>){
+        if(snapshot==null) return offline("Can’t open the mobile session. Check the Pi.",false)
+        val id=snapshot.getString("session_id")
+        require(id.isNotEmpty() && (session.isEmpty() || id==session))
+        session=id
+        db["session"]=id
+        epoch=snapshot.getString("replay_epoch")
+        sequence=snapshot.getLong("last_sequence")
+        generation=snapshot.getLong("execution_generation")
+        revision=snapshot.getLong("revision")
+        val model=snapshot.optJSONObject("info")?.str("model").orEmpty().ifBlank { s.model }
+        db["model"]=model
+        handshake?.cancel()
+        retries=0
+        s=s.copy(model=model,ready=true,status="Connected",challenge=snapshot.rows("prompts").firstOrNull(),error="")
+        val buffered=early.toList()
+        early.clear()
+        s.last?.takeIf { it.busy }?.let { last ->
+            val replay=(events+buffered).filter { it.str("replay_epoch")==last.epoch && it.optLong("seq")>last.cursor && it.optLong("seq")<=sequence }
+            val recovered=last.reconcile(snapshot,replay)
+            update(recovered)
+            if(recovered.busy && recovered.admission.isNotBlank()) poll(recovered.id)
+            else if(recovered.phase==Phase.Unconfirmed && !snapshot.optBoolean("running")) {
+                rpc("session.transcript",obj("session_id" to session,"order" to "latest","limit" to 120)) { page ->
+                    val current=s.last
+                    if(page!=null && current?.id==recovered.id && current.phase==Phase.Unconfirmed){
+                        update(current.reconcile(obj("session_id" to session,"messages" to page.optJSONArray("rows")),emptyList()))
+                    }
+                }
+            }
+        }
+        buffered.forEach { if(it.optLong("seq")>sequence) live(it) }
+        rpc("commands.catalog",obj("session_id" to id)){ r ->
+            val pairs=r?.optJSONArray("pairs")
+            catalog=List(pairs?.length() ?: 0){ i ->
+                val pair=pairs!!.getJSONArray(i)
+                Item("/"+pair.getString(0).removePrefix("/"),pair.optString(1))
+            }
+        }
+    }
+    private fun poll(turnId:String) {
+        val t=s.last?.takeIf { it.id==turnId } ?: return
+        val query=t.receiptQuery() ?: return
+        rpc("prompt.receipt",query) { r ->
+            val current=s.last?.takeIf { it.id==turnId && it.busy } ?: return@rpc
+            val next=if(r==null || r.str("admission_id")!=current.admission || r.optJSONObject("ref")?.str("session_id")!=session) current.copy(phase=Phase.Unconfirmed) else current.receipt(r)
+            update(next)
+            if(next.busy && !next.review) schedulePoll(turnId)
+        }
+    }
+    private fun schedulePoll(id:String) {
+        val binding=socket
+        polling?.cancel()
+        polling=viewModelScope.launch(io){
+            delay(8000)
+            if(binding!=null && binding===socket) runIO { poll(id) }
+        }
+    }
+    private fun live(e:JSONObject) {
+        val p=e.optJSONObject("payload") ?: obj()
+        val seq=e.optLong("seq",-1)
+        if(seq>=0 && e.str("replay_epoch").isNotEmpty() && e.str("replay_epoch")!=epoch)
+            return offline("Restoring the conversation…",true)
+        if(seq>=0 && seq<=sequence) return
+        sequence=maxOf(sequence,seq)
+        generation=maxOf(generation,e.optLong("execution_generation"),p.optLong("execution_generation"))
+        revision=maxOf(revision,p.optLong("revision"))
+        when(e.str("type")){
+            "approval.request","clarify.request" -> s=s.copy(challenge=p)
+            "approval.settled","clarify.settled" -> if(p.str("prompt_id")==s.challenge?.str("prompt_id")) s=s.copy(challenge=null)
+            "session.info" -> if(p.str("model").isNotEmpty()) s=s.copy(model=p.str("model"))
+        }
+        val t=s.last?.takeIf { it.busy } ?: return
+        if(t.admission.isEmpty() && t.phase==Phase.Sending) { early.add(e); return }
+        applyEvent(e)
+    }
+    private fun applyEvent(e:JSONObject){
+        val t=s.last?.takeIf { it.busy } ?: return
+        val next=t.event(e)
+        if(e.str("type")=="tool.complete" && e.str("admission_id")==t.admission) s=s.copy(activity="")
+        if(next==t) return
+        s=s.copy(activity=if(e.str("type")=="tool.start") next.tools.last()+"…" else "")
+        update(next,e.str("type")!="message.delta")
+    }
+    private fun update(t:Turn,persist:Boolean=true){
+        if(!t.busy) polling?.cancel()
+        if(persist && !s.preview) db.put(t)
+        val previous=s.last
+        val list=if(previous?.id==t.id) s.turns.dropLast(1)+t else s.turns+t
+        val success=t.phase==Phase.Done && previous?.busy==true
+        s=s.copy(turns=list,success=success,activity=if(t.busy) s.activity else "",challenge=if(t.busy) s.challenge else null)
+        if(success) viewModelScope.launch(io){ delay(1750); if(s.last?.id==t.id) s=s.copy(success=false) }
+    }
+
+    fun send(raw:String)=runIO {
+        val text=raw.trim()
+        if(!s.ready || s.busy || text.isBlank()) return@runIO
+        s=s.copy(options=emptyList(),error="")
+        if(text.startsWith('/')){
+            when(text){
+                "/model" -> models()
+                "/skills" -> skills()
+                "/new" -> fresh()
+                "/connectors" -> connectors()
+                else -> s=s.copy(error="That command is available on the Pi. Pocket supports /model, /new, /skills and /connectors.")
+            }
+            return@runIO
+        }
+        val turn=Turn(session,text,epoch=epoch,cursor=sequence)
+        update(turn)
+        if(s.preview){ simulate(turn); return@runIO }
+        rpc("prompt.submit",turn.submission()){ receipt ->
+            if(receipt==null) { offline("Checking delivery…",true); return@rpc }
+            val accepted=turn.receipt(receipt)
+            if(accepted.admission.isEmpty()){ offline("Checking the admission…",true); return@rpc }
+            update(accepted)
+            val held=early.toList()
+            early.clear()
+            held.forEach { applyEvent(it) }
+            if(s.busy) schedulePoll(turn.id)
+        }
+    }
+    fun stop()=runIO {
+        val t=s.last?.takeIf { it.busy && !it.review } ?: return@runIO
+        if(s.preview) update(t.copy(phase=Phase.Failed,answer="Stopped."))
+        else if(t.admission.isNotEmpty() && s.ready) {
+            s=s.copy(activity="Stopping…")
+            rpc("prompt.cancel",obj("session_id" to session,"admission_id" to t.admission)){
+                if(s.last?.id==t.id) poll(t.id)
+            }
+        }
+    }
+    fun approve(prompt:JSONObject,choice:String)=runIO {
+        if(!s.ready || s.challenge!==prompt || prompt.str("kind")!="approval" ||
+            choice !in listOf("once","deny") || choice !in prompt.strings("choices")) return@runIO
+        s=s.copy(challenge=null)
+        rpc("approval.respond",obj("session_id" to session,"prompt_id" to prompt.getString("prompt_id"),
+            "execution_generation" to prompt.getLong("execution_generation"),"choice" to choice)){
+            if(it==null) connect()
+        }
+    }
+    private var query=""
+    fun suggest(input:String)=runIO {
+        query=input
+        completion?.cancel()
+        val active=input.startsWith("/") && s.ready
+        val local=listOf(Item("/model","Choose a provider and model"),Item("/new","Start a fresh context"),
+            Item("/skills","Browse your library"),Item("/connectors","See connected apps"))
+        val defaults=(local+catalog).distinctBy { it.title }.filter { it.title.startsWith(input,true) }.take(8)
+        s=s.copy(options=if(active) defaults else emptyList())
+        if(active && !s.preview) completion=viewModelScope.launch(io){
+            delay(150)
+            if(query!=input || !s.ready) return@launch
+            rpc("complete.slash",obj("text" to input,"session_id" to session)){ result ->
+                if(query!=input || result==null) return@rpc
+                val from=result.optInt("replace_from",1).coerceIn(0,input.length)
+                val matches=result.rows("items").map { item ->
+                    val replacement=input.take(from)+item.str("text")
+                    Item(item.str("display"),item.str("meta"),if(replacement.startsWith("/")) replacement else "/$replacement")
+                }
+                s=s.copy(options=(matches+defaults).distinctBy { it.value }.take(8))
+            }
+        }
+    }
+    fun closePanel()=runIO { s=s.copy(panel=null) }
+    fun clearError()=runIO { s=s.copy(error="") }
+    fun fresh()=runIO { if(!s.busy && s.ready) s=s.copy(panel=Panel("Fresh context",note="Keep every message here and start the next turn with a new model context.")) }
+    fun renew()=runIO {
+        if(s.busy || !s.ready) return@runIO
+        s=s.copy(panel=null)
+        session=if(s.preview) newId() else ""
+        if(!s.preview) {
+            db["create"]=newId()
+            db["session"]=""
+            connect()
+        }
+    }
+    private fun show(title:String,items:List<Item>,empty:String){
+        if(s.panel?.title==title) s=s.copy(panel=Panel(title,items,if(items.isEmpty()) empty else ""))
+    }
+    fun models()=runIO {
+        val title="Models"
+        s=s.copy(panel=Panel(title,note="Loading providers…"))
+        if(s.preview) show(title,listOf(Item("Sonnet","Example provider"),Item("Gemini Flash","Example provider")),"")
+        else if(s.ready) rpc("model.options",obj("session_id" to session)){ r ->
+            val options=r?.rows("providers").orEmpty().filter { it.optBoolean("authenticated",true) }.flatMap { provider ->
+                provider.strings("models").filterNot { it in provider.strings("unavailable_models") }.map {
+                    Item(it,provider.str("name"),provider.str("slug"))
+                }
+            }
+            show(title,options,"No available models returned for this profile.")
+        } else show(title,emptyList(),"Reconnect to load providers.")
+    }
+    fun choose(item:Item)=runIO {
+        if(s.busy || !s.ready) return@runIO
+        s=s.copy(panel=null)
+        if(s.preview) { s=s.copy(model=item.title); return@runIO }
+        rpc("session.mutate",obj("session_id" to session,"request_id" to newId(),"operation" to "model",
+            "expected_revision" to revision,"expected_generation" to generation,
+            "payload" to obj("model" to item.title,"provider" to item.value))){ r ->
+            if(r==null || r.str("status")=="confirmation_required")
+                s=s.copy(error="Model unchanged. Check the Pi for confirmation or reconnect.")
+            else {
+                revision=r.optLong("revision",revision)
+                generation=r.optLong("execution_generation",generation)
+                db["model"]=item.title
+                s=s.copy(model=item.title)
+            }
+        }
+    }
+    fun connectors()=runIO {
+        val title="Connected apps"
+        s=s.copy(panel=Panel(title,note="Checking managed connectors…"))
+        if(s.preview || !s.ready) show(title,emptyList(),"Connect to Hermes to check managed apps.")
+        else rpc("connectors.list",obj("owner" to obj("type" to "account"))){ r ->
+            val available=r?.optBoolean("available")==true
+            show(title,r?.rows("connectors").orEmpty().filter { it.optBoolean("connected") }.map {
+                Item(it.str("connector"),it.str("connection_status"))
+            },if(available) "No connected managed apps." else "Managed connectors are unavailable for this account.")
+        }
+    }
+    fun skills()=runIO {
+        val title="Skills"
+        s=s.copy(panel=Panel(title,note="Reading your skill library…"))
+        if(s.preview) show(title,listOf(Item("obsidian","Find and edit Markdown notes"),Item("web-research","Collect and compare sources")),"")
+        else {
+            val result=runCatching { network.api("/api/skills?profile="+URLEncoder.encode(s.profile,"UTF-8")) }.getOrNull()
+            show(title,result?.rows("items").orEmpty().map { Item(it.str("name"),it.str("description")) },
+                if(result==null) "Couldn’t load the library." else "No skills found.")
+        }
+    }
+    fun skill(item:Item)=runIO {
+        val text=if(s.preview) item.detail else runCatching {
+            network.api("/api/skills/content?profile="+URLEncoder.encode(s.profile,"UTF-8")+"&name="+URLEncoder.encode(item.title,"UTF-8")).getString("content")
+        }.getOrDefault("Couldn’t open this skill.")
+        s=s.copy(panel=Panel("Skill · "+item.title,note=text))
+    }
+    fun preview()=runIO {
+        if(s.host.isNotEmpty() || s.login) return@runIO
+        session="preview"
+        s=Screen(preview=true,ready=true,status="Offline preview",model="Sonnet",pendingDraft=s.pendingDraft,
+            turns=listOf(Turn(session,"What’s the plan for Kyoto on Saturday?",phase=Phase.Done,
+                tools=listOf("Reading Kyoto.md","Checking opening hours"),
+                answer="## Saturday in Kyoto\n\n- **7:30 am** · Walk the torii gates at [Fushimi Inari](https://inari.jp/en/) before the crowds arrive.\n- **11:30 am** · Head back into town for lunch at [Nishiki Market](https://www.kyoto-nishiki.or.jp/).\n\n> Keep the afternoon open for a walk along the Kamo River.")))
+    }
+    private fun simulate(t:Turn){
+        update(t.copy(phase=Phase.Working,admission=t.id,tools=listOf("Reading your trip note")))
+        s=s.copy(activity="Reading your trip note…")
+        viewModelScope.launch(io){
+            delay(2200)
+            val reply="## Offline preview\n\nPair your Pi to get a live answer from Hermes.\n\n> Your message stayed on this phone."
+            for(i in 1..reply.length step 3){
+                if(s.last?.id!=t.id || !s.busy) return@launch
+                s=s.copy(activity="")
+                update(s.last!!.copy(answer=reply.take(i)),false)
+                delay(38)
+            }
+            if(s.last?.id==t.id && s.busy) update(s.last!!.copy(phase=Phase.Done,answer=reply))
+        }
+    }
+    override fun onCleared(){
+        listener?.close()
+        socket?.cancel()
+        db.close()
+    }
+}

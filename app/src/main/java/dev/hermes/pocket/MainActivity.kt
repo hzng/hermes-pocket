@@ -1,0 +1,314 @@
+package dev.hermes.pocket
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.*
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+import java.text.SimpleDateFormat
+import java.util.*
+
+internal val Page=Color(0xFF101211)
+internal val Card=Color(0xFF1D201F)
+internal val Line=Color(0xFF303431)
+private val TextMain=Color(0xFFF5F6F2)
+internal val Muted=Color(0xFFA3AAA5)
+private val Warning=Color(0xFFFFB49C)
+private val Scheme=darkColorScheme(primary=Lime,onPrimary=Ink,surface=Page,background=Page,
+    onSurface=TextMain,onBackground=TextMain,surfaceVariant=Card,onSurfaceVariant=Muted,outline=Line)
+
+class MainActivity:ComponentActivity() {
+    private val vm:Pocket by viewModels()
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        if(savedInstanceState==null) accept(intent)
+        setContent {
+            MaterialTheme(colorScheme=Scheme) {
+                val s by vm.ui.collectAsStateWithLifecycle()
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.safeDrawingPadding().imePadding(),contentAlignment=Alignment.Center){
+                        if(s.host.isEmpty() && !s.preview) Welcome(s,vm) else Chat(s,vm)
+                    }
+                }
+            }
+        }
+    }
+    override fun onNewIntent(intent:Intent){ super.onNewIntent(intent); accept(intent) }
+    private fun accept(i:Intent){
+        if(i.action==Intent.ACTION_SEND && i.type=="text/plain")
+            i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { vm.share(it.toString().take(64000)) }
+    }
+    override fun onStart(){ super.onStart(); vm.foreground(true) }
+    override fun onStop(){ vm.foreground(false); super.onStop() }
+}
+
+@Composable private fun Orbit(mood:Mood) {
+    Box(Modifier.fillMaxWidth().height(238.dp),contentAlignment=Alignment.Center){
+        FloatingLines()
+        Canvas(Modifier.fillMaxSize()){
+            val u=size.minDimension/250
+            drawCircle(Brush.radialGradient(listOf(Lime.copy(.105f),Color.Transparent),center,130*u),134*u)
+            fun star(x:Float,y:Float,r:Float,color:Color){
+                translate(center.x+x*u,center.y+y*u){
+                    val a=r*u
+                    drawPath(Path().apply {
+                        moveTo(0f,-a)
+                        quadraticTo(a*.1f,-.1f*a,a,0f)
+                        quadraticTo(a*.1f,a*.1f,0f,a)
+                        quadraticTo(-a*.1f,a*.1f,-a,0f)
+                        quadraticTo(-a*.1f,-a*.1f,0f,-a)
+                    },color)
+                }
+            }
+            star(95f,-64f,12f,Lime)
+            star(-107f,40f,7f,TextMain)
+            star(-68f,-83f,5f,Lime.copy(.75f))
+            drawCircle(Lime,3.5f*u,center+Offset(120*u,56*u))
+            drawCircle(Lime.copy(.6f),2.5f*u,center+Offset(-132*u,-22*u))
+        }
+        Sprig(mood,Modifier.size(165.dp))
+    }
+}
+@Composable private fun Welcome(s:Screen,vm:Pocket){
+    var url by rememberSaveable { mutableStateOf("") }
+    var help by remember { mutableStateOf(false) }
+    val mood=when { s.error.isNotEmpty()->Mood.Error; s.login->Mood.Thinking; url.isNotEmpty()->Mood.Curious; else->Mood.Idle }
+    Column(Modifier.widthIn(max=490.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=18.dp),
+        horizontalAlignment=Alignment.CenterHorizontally){
+        Orbit(mood)
+        Column(Modifier.fillMaxWidth().padding(horizontal=25.dp),horizontalAlignment=Alignment.CenterHorizontally){
+            Wordmark()
+            Spacer(Modifier.height(10.dp))
+            Text("One continuous chat with your own Hermes.\nDirectly from your phone.",fontSize=16.sp,lineHeight=23.sp,color=Muted,textAlign=TextAlign.Center)
+            Spacer(Modifier.height(40.dp))
+            Text("Hermes address",fontSize=14.sp,fontWeight=FontWeight.Medium,modifier=Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            BasicTextField(url,{url=it;if(s.error.isNotEmpty())vm.clearError()},Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Card).border(1.dp,Line,RoundedCornerShape(18.dp)).padding(horizontal=17.dp,vertical=18.dp),
+                singleLine=true,enabled=!s.login,cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=16.sp),
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri,autoCorrectEnabled=false),
+                decorationBox={ field -> Box { if(url.isBlank()) Text("https://your-pi.ts.net",color=Muted); field() } })
+            if(s.error.isNotEmpty()) Text(s.error,color=Warning,modifier=Modifier.padding(top=8.dp))
+            Spacer(Modifier.height(14.dp))
+            Button({ if(s.login) vm.cancelLogin() else vm.pair(url) },Modifier.fillMaxWidth().height(56.dp).starBorder(),shape=RoundedCornerShape(18.dp)){
+                Text(if(s.login)"Cancel sign-in" else "Connect to Hermes",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                Spacer(Modifier.width(10.dp))
+                Icon(if(s.login) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowForward,null,Modifier.size(20.dp))
+            }
+            TextButton({help=true}) { Text("How to connect",color=Muted) }
+            Spacer(Modifier.height(16.dp))
+            TextButton({vm.preview()},enabled=!s.login){Text("Try offline preview",color=TextMain,fontSize=15.sp)}
+        }
+    }
+    if(help) AlertDialog(onDismissRequest={help=false},title={Text("Connect your Pi")},text={
+        Text("Open the private HTTPS address of your Hermes Webapp in your phone’s browser. Check that Basic sign-in works there, then enter the same address here.\n\nUse a trusted host. Your login can run tools on the Pi. Keep SSH or console access available for recovery.")
+    },confirmButton={ TextButton({help=false}){ Text("Got it") } })
+}
+
+@Composable private fun Chat(s:Screen,vm:Pocket){
+    val scroll=rememberLazyListState()
+    var draft by rememberSaveable { mutableStateOf("") }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val keyboard=LocalSoftwareKeyboardController.current
+    val last=s.last
+    val mood=if(s.mood==Mood.Idle && draft.isNotEmpty()) Mood.Curious else s.mood
+    LaunchedEffect(s.pendingDraft){
+        if(s.pendingDraft.isNotBlank()){
+            draft=listOf(draft,s.pendingDraft).filter { it.isNotEmpty() }.joinToString("\n")
+            vm.consumeShare()
+        }
+    }
+    LaunchedEffect(draft,s.ready){ vm.suggest(draft) }
+    LaunchedEffect(s.turns.size) {
+        if(s.turns.isNotEmpty()) scroll.scrollToItem(s.turns.lastIndex)
+    }
+    LaunchedEffect(last?.answer,s.activity) {
+        val visible=scroll.layoutInfo.visibleItemsInfo.lastOrNull()
+        if(visible!=null && visible.index==s.turns.lastIndex && !scroll.isScrollInProgress){
+            val distance=visible.offset+visible.size-scroll.layoutInfo.viewportEndOffset
+            if(distance in 1..180) scroll.scrollToItem(visible.index,(visible.size-scroll.layoutInfo.viewportEndOffset).coerceAtLeast(0))
+        }
+    }
+    Column(Modifier.fillMaxSize().widthIn(max=720.dp).padding(horizontal=18.dp)){
+        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+            Sprig(mood,Modifier.size(54.dp))
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)){
+                Text("Hermes",fontSize=21.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.SemiBold)
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).background(if(s.preview) Color(0xFFFFD594) else if(s.ready)Lime else Muted,CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.status,color=Muted,fontSize=13.sp)
+                }
+            }
+            IconButton({vm.skills()}){ Icon(Icons.AutoMirrored.Filled.List,"Skills") }
+            IconButton({settings=true}){ Icon(Icons.Default.Settings,"Settings") }
+        }
+        HorizontalDivider(color=Line)
+        if(s.error.isNotEmpty() || s.needsLogin) Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(s.error.ifBlank { "Sign in again." },Modifier.weight(1f),color=Warning,fontSize=14.sp)
+            TextButton({ when { s.login->vm.cancelLogin(); s.needsLogin->vm.pair(s.host); s.ready->vm.clearError(); else->vm.check() } }){
+                Text(when {s.login->"Cancel"; s.needsLogin->"Sign in"; s.ready->"Close"; else->"Reconnect"})
+            }
+        }
+        if(s.turns.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+            Orbit(mood)
+            Text("What’s on your mind?",fontSize=25.sp,letterSpacing=(-.7).sp,fontWeight=FontWeight.Medium)
+            Text("Type / to explore commands",Modifier.padding(top=8.dp),color=Muted)
+        } else LazyColumn(Modifier.weight(1f),state=scroll,contentPadding=PaddingValues(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(30.dp)){
+            itemsIndexed(s.turns,key={_,t-> t.id}) { i,t ->
+                Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready){vm.check()}
+            }
+        }
+        val challenge=s.challenge
+        if(challenge!=null) Approval(challenge,vm)
+        if(s.options.isNotEmpty()) Suggestions(s.options) { item ->
+            if(item.value in listOf("/model","/new","/skills","/connectors") && !s.busy){
+                vm.send(item.value); draft=""; keyboard?.hide()
+            } else draft=item.value+" "
+        }
+        Column(Modifier.padding(vertical=10.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Card)
+            .border(1.dp,Line,RoundedCornerShape(26.dp)).padding(10.dp)){
+            BasicTextField(draft,{draft=it},Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=9.dp),
+                cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=17.sp,lineHeight=23.sp),
+                maxLines=5,decorationBox={field-> Box { if(draft.isEmpty()) Text("Message Hermes",color=Muted,fontSize=17.sp); field() } })
+            Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=draft.isEmpty() || draft.startsWith("/"),modifier=Modifier.semantics { contentDescription="Slash commands" }){
+                    Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
+                }
+                Box(Modifier.weight(1f)) {
+                    TextButton({vm.models()},enabled=s.ready && !s.busy){
+                        Text(s.model.substringAfterLast("/").ifBlank { "Model" },color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
+                    }
+                }
+                val stop=s.busy && last?.review==false
+                val enabled=s.ready && (if(stop) last!!.admission.isNotEmpty() else !s.busy && draft.isNotBlank())
+                SubmitButton(stop,enabled) {
+                    if(stop) vm.stop() else { vm.send(draft); draft=""; keyboard?.hide() }
+                }
+            }
+        }
+    }
+    if(settings) SettingsSheet(s,vm,{settings=false},{settings=false;confirm=true})
+    if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Forget this phone’s chat?")},
+        text={Text("Remove the login and local history. Your Pi keeps its session and any running work.")},
+        confirmButton={TextButton({confirm=false;vm.forget()}){Text("Forget",color=Warning)}},
+        dismissButton={TextButton({confirm=false}){Text("Cancel")}})
+    s.panel?.let { Library(it,vm) }
+}
+
+@Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit){
+    Column(Modifier.fillMaxWidth()){
+        if(previous==null || previous.session!=t.session || previous.at/86400000!=t.at/86400000){
+            Text(if(previous!=null && previous.session!=t.session) "Fresh context" else
+                SimpleDateFormat("EEE, MMM d  ·  h:mm a",Locale.getDefault()).format(Date(t.at)),
+                Modifier.align(Alignment.CenterHorizontally).padding(bottom=24.dp),color=Muted,fontSize=12.sp)
+        }
+        Surface(Modifier.align(Alignment.End).padding(start=38.dp),
+            shape=RoundedCornerShape(23.dp,23.dp,5.dp,23.dp),color=Color(0xFF283229)){
+            SelectionContainer { Text(t.question,Modifier.padding(horizontal=17.dp,vertical=13.dp),fontSize=16.sp,lineHeight=23.sp) }
+        }
+        Spacer(Modifier.height(20.dp))
+        ThoughtLine(t,activity,ready)
+        if(t.answer.isNotEmpty()) RichReply(t)
+        if(t.review){
+            Text(if(t.phase==Phase.Unknown)"Hermes lost the outcome. Check the Pi before continuing." else "Acceptance unconfirmed",color=Warning)
+            TextButton(recheck,enabled=ready){ Text("Check again") }
+        }
+    }
+}
+
+@Composable private fun Approval(q:org.json.JSONObject,vm:Pocket){
+    val approval=q.str("kind")=="approval"
+    Column(Modifier.fillMaxWidth().heightIn(max=260.dp).verticalScroll(rememberScrollState()).background(Card,RoundedCornerShape(18.dp)).padding(14.dp)){
+        Text(if(approval)"Approval needed" else "Hermes needs your input",color=Lime)
+        Text(q.str("command").ifBlank { q.str("question") },fontFamily=FontFamily.Monospace)
+        Text(q.str("description"),color=Muted)
+        if(approval && !q.has("edit")) Row {
+            for(choice in listOf("deny","once")) if(choice in q.strings("choices"))
+                TextButton({vm.approve(q,choice)}){ Text(if(choice=="once")"Allow once" else "Deny") }
+        } else Text("Open this mobile session in Hermes Webapp to respond.",color=Muted)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun SettingsSheet(s:Screen,vm:Pocket,close:()->Unit,forget:()->Unit){
+    ModalBottomSheet(onDismissRequest=close,containerColor=Card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=25.dp,vertical=12.dp)){
+            Text("Settings",fontSize=25.sp,fontWeight=FontWeight.SemiBold)
+            Spacer(Modifier.height(20.dp))
+            Text(if(s.preview)"Offline preview" else s.host)
+            Text(if(s.preview)"Sample conversation • No network requests" else "Hermes ${s.version}  ·  ${s.profile}",color=Muted)
+            Spacer(Modifier.height(18.dp))
+            if(!s.preview) TextButton({close();vm.check()}){Text("Reconnect")}
+            TextButton({close();vm.models()},enabled=s.ready && !s.busy){Text("Change model")}
+            TextButton({close();vm.connectors()}){Text("Connected apps")}
+            TextButton({close();vm.fresh()},enabled=s.ready && !s.busy){Text("Fresh context")}
+            TextButton({if(s.preview){close();vm.forget()} else forget()}){Text(if(s.preview)"Exit preview" else "Forget this device",color=Warning)}
+            Spacer(Modifier.height(20.dp))
+            Text("If pairing fails, check your private network, then open the Webapp in your browser. Recover host settings over SSH or the Pi console.",color=Muted,fontSize=14.sp)
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun Library(panel:Panel,vm:Pocket){
+    var filter by remember(panel.title){ mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest={vm.closePanel()},containerColor=Card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
+        Column(Modifier.fillMaxWidth().padding(horizontal=22.dp)){
+            Text(panel.title,fontSize=24.sp,fontWeight=FontWeight.SemiBold)
+            Spacer(Modifier.height(14.dp))
+            if(panel.title=="Fresh context") {
+                Text(panel.note)
+                Button({vm.renew()},Modifier.padding(vertical=15.dp)){ Text("Start fresh") }
+            } else if(panel.note.isNotEmpty()) SelectionContainer {
+                Text(panel.note,Modifier.verticalScroll(rememberScrollState()).padding(bottom=36.dp),color=Muted)
+            } else {
+                if(panel.items.size>7) OutlinedTextField(filter,{filter=it},Modifier.fillMaxWidth(),placeholder={Text("Search")},singleLine=true)
+                LazyColumn(contentPadding=PaddingValues(bottom=24.dp)){
+                    items(panel.items.filter { it.title.contains(filter,true) || it.detail.contains(filter,true) }){ item ->
+                        Column(Modifier.fillMaxWidth().clickable(enabled=panel.title!="Connected apps"){
+                            if(panel.title=="Models") vm.choose(item) else vm.skill(item)
+                        }.padding(vertical=14.dp)){
+                            Text(item.title,fontWeight=FontWeight.Medium)
+                            Text(item.detail,color=Muted,fontSize=14.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
+                        }
+                        HorizontalDivider(color=Line)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,74 @@
+package dev.hermes.pocket
+
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+
+class RecoveryTest {
+    private val sent=Turn("local-phone","Check Kyoto",id="submission",epoch="e",cursor=2)
+    private val receipt=obj("ref" to obj("session_id" to sent.session),"status" to "started",
+        "execution_generation" to 3,"admission_id" to "server")
+    private val snapshot=obj("session_id" to sent.session)
+    private fun complete()=obj("session_id" to sent.session,"admission_id" to "server","type" to "message.complete",
+        "seq" to 5,"payload" to obj("persisted_turn" to obj("submission_id" to sent.id),"text" to "Kyoto"))
+    @Test fun lostAckAndProcessDeath(){
+        val durable=sent.encode()
+        val submitted=mutableSetOf<String>()
+        var invocations=0
+        fun accept(){ submitted.add(sent.submission().getString("submission_id")); invocations++ }
+        accept()
+        val pending=receipt.put("input_id",submitted.single())
+        val restored=Turn.decode(durable).reconcile(snapshot.put("pending",JSONArray().put(pending)), emptyList())
+        assertEquals("server",restored.receiptQuery()!!.getString("admission_id"))
+        assertTrue(runCatching { restored.submission() }.isFailure)
+        val done=restored.event(complete())
+        assertEquals(Phase.Done,done.phase)
+        assertEquals("Kyoto",done.answer)
+        assertEquals(done,done.event(complete()))
+        assertEquals(1,invocations)
+    }
+    @Test fun lockedUntilCompletion(){
+        val tool=obj("session_id" to sent.session,"admission_id" to "server","type" to "tool.start",
+            "seq" to 4,"payload" to obj("tool_name" to "read_file","args" to obj("path" to "/vault/Trip.md")))
+        val done=Turn.decode(sent.encode()).reconcile(snapshot,listOf(tool,tool,complete(),complete()))
+        assertEquals(listOf("Reading Trip.md"),done.tools)
+        assertEquals(Phase.Done,done.phase)
+        assertNull(done.receiptQuery())
+    }
+    @Test fun foreignSessionAndStaleAdmissionIgnored(){
+        val t=sent.receipt(receipt)
+        assertEquals(t,t.event(complete().put("session_id","whatsapp")))
+        assertEquals(t,t.event(complete().put("admission_id","old")))
+        assertEquals(sent,sent.receipt(receipt.put("ref",obj("session_id" to "whatsapp"))))
+    }
+    @Test fun replayGapWithReceipt(){
+        val restored=Turn.decode(sent.receipt(receipt).encode()).reconcile(snapshot,emptyList())
+        val done=restored.receipt(receipt.put("status","terminal").put("result",obj("final_response" to "Confirmed")))
+        assertEquals("Confirmed",done.answer)
+        assertFalse(done.busy)
+    }
+    @Test fun restartNeverResubmits(){
+        val t=sent.receipt(receipt.put("status","unknown"))
+        assertTrue(t.review)
+        assertTrue(t.busy)
+        assertTrue(runCatching { t.submission() }.isFailure)
+    }
+    @Test fun identicalTextDoesNotProveAcceptance(){
+        val messages=JSONArray().put(obj("role" to "user","content" to sent.question,
+            "display_metadata" to obj("submission_id" to "another"))).put(obj("role" to "assistant","content" to "old"))
+        val t=sent.reconcile(snapshot.put("messages",messages),emptyList())
+        assertEquals(Phase.Unconfirmed,t.phase)
+        assertNull(t.receiptQuery())
+        assertTrue(runCatching { t.submission() }.isFailure)
+    }
+    @Test fun transcriptMatchesSubmission(){
+        val messages=JSONArray().put(obj("role" to "user","display_metadata" to obj("submission_id" to sent.id).toString()))
+            .put(obj("role" to "assistant","content" to "correct"))
+        assertEquals("correct",sent.reconcile(snapshot.put("messages",messages),emptyList()).answer)
+    }
+    @Test fun originIsHttpsOnly(){
+        assertEquals("https://pi.test",origin("https://pi.test/"))
+        for(raw in listOf("http://pi.test","https://id:pw@pi.test","https://pi.test/token","https://pi.test?key=abc"))
+            assertTrue(runCatching { origin(raw) }.isFailure)
+    }
+}

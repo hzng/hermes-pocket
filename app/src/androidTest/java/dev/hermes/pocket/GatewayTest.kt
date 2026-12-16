@@ -1,0 +1,205 @@
+package dev.hermes.pocket
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import okhttp3.*
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import android.util.Base64
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+@RunWith(AndroidJUnit4::class)
+class GatewayTest {
+    @Test fun droppedAckWhileToolRuns() = scenario(true)
+    @Test fun lockedAfterAckAndReplayGap() = scenario(false)
+    @Test fun ambiguousGapIsReadOnlyEvenAfterCheckAgain() = scenario(true,true)
+
+    @Test fun nativeSignInVerifiesStateAndProofKey(){
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val db=Store(app,"pkce-test.db")
+        val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val tls=HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val trust=HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val client=OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(),trust.trustManager).build()
+        val server=MockWebServer()
+        server.useHttps(tls.sslSocketFactory(),false)
+        server.enqueue(MockResponse().setBody(obj("user_id" to "mock","access_token" to "fake").toString()))
+        server.start()
+        try {
+            val host=server.url("/").toString().removeSuffix("/")
+            var challenge=""
+            val token=ServerSocket(0,4,InetAddress.getByName("127.0.0.1")).use { callback ->
+                Network(db,client).signIn(host,callback){ address ->
+                    val url=address.toHttpUrl()
+                    assertEquals("/auth/native/authorize",url.encodedPath)
+                    assertEquals("S256",url.queryParameter("code_challenge_method"))
+                    challenge=url.queryParameter("code_challenge")!!
+                    val local=url.queryParameter("redirect_uri")!!.toHttpUrl()
+                    assertEquals("127.0.0.1",local.host)
+                    for(state in listOf("incorrect",url.queryParameter("state")!!)){
+                        val socket=Socket(local.host,local.port)
+                        val code=if(state=="incorrect") "must-ignore" else "right-code"
+                        socket.getOutputStream().write(("GET /callback?state=$state&code=$code HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").toByteArray())
+                        kotlin.concurrent.thread { socket.use { it.getInputStream().readBytes() } }
+                    }
+                }
+            }
+            val request=server.takeRequest()
+            assertEquals("/auth/native/token",request.path)
+            val payload=JSONObject(request.body.readUtf8())
+            assertEquals("right-code",payload.getString("code"))
+            val digest=MessageDigest.getInstance("SHA-256").digest(payload.getString("code_verifier").toByteArray())
+            assertEquals(challenge,Base64.encodeToString(digest,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            db.seal(host,token)
+            assertEquals("fake",db.login().str("access_token"))
+        } finally {
+            db.close()
+            server.shutdown()
+            app.deleteDatabase("pkce-test.db")
+        }
+    }
+
+    private fun scenario(drop:Boolean,ambiguous:Boolean=false) = runBlocking {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val file="test-"+newId()+".db"
+        val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val tls=HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val trust=HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val client=OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(),trust.trustManager)
+            .protocols(listOf(Protocol.HTTP_1_1)).build()
+        val server=MockWebServer()
+        server.useHttps(tls.sslSocketFactory(),false)
+        val sid="local-mobile"
+        val submitCount=AtomicInteger()
+        val toolCount=AtomicInteger()
+        val tickets=AtomicInteger()
+        val valid=AtomicInteger()
+        val checked=AtomicInteger()
+        var submission=""
+        val ref=obj("session_id" to sid)
+        fun receipt()=obj("ref" to ref,"admission_id" to "owner-id","status" to "started","execution_generation" to 1)
+        fun snapshot()=obj("session_id" to sid,"replay_epoch" to "one","last_sequence" to toolCount.get(),
+            "execution_generation" to 1,"revision" to 1,"info" to obj("model" to "test-model"))
+        fun tool()=obj("type" to "tool.start","seq" to 1,"session_id" to sid,"admission_id" to "owner-id",
+            "replay_epoch" to "one","payload" to obj("tool_name" to "read_file"))
+        server.dispatcher=object:okhttp3.mockwebserver.Dispatcher(){
+            override fun dispatch(request:RecordedRequest):MockResponse {
+                val path=request.requestUrl!!.encodedPath
+                if(path!="/api/ws" && request.getHeader("Authorization")!="Bearer fake")
+                    return MockResponse().setResponseCode(401)
+                return when(path){
+                    "/api/health" -> MockResponse().setBody(obj("version" to "1.0.3").toString())
+                    "/api/webapp/socket-ticket" -> MockResponse().setBody(obj("ticket" to "t"+tickets.incrementAndGet()).toString())
+                    "/api/ws" -> {
+                        val protocol=request.getHeader("Sec-WebSocket-Protocol")
+                        if(protocol=="hermes-gateway-v1, hermes-gateway-ticket.t"+tickets.get()) valid.incrementAndGet()
+                        MockResponse().withWebSocketUpgrade(object:WebSocketListener(){
+                            fun event(ws:WebSocket,params:JSONObject){
+                                ws.send(obj("jsonrpc" to "2.0","method" to "event","params" to params).toString())
+                            }
+                            override fun onOpen(webSocket:WebSocket,response:Response){
+                                event(webSocket,obj("type" to "gateway.ready","payload" to obj("session_authority" to true)))
+                            }
+                            override fun onMessage(webSocket:WebSocket,text:String){
+                                val frame=JSONObject(text)
+                                val params=frame.getJSONObject("params")
+                                val method=frame.getString("method")
+                                val result=when(method){
+                                    "runtime.describe" -> obj("profile_id" to "default","capabilities" to JSONArray(listOf(
+                                        "durable-admission-v1","event-replay-v1","session-client-v1")),
+                                        "session_create" to obj("sources" to JSONArray().put("gui")))
+                                    "session.create" -> {
+                                        if(params.str("source")!="gui" || params.has("title")) return
+                                        snapshot()
+                                    }
+                                    "prompt.submit" -> {
+                                        if(params.str("session_id")!=sid) return
+                                        submitCount.incrementAndGet()
+                                        submission=params.getString("submission_id")
+                                        toolCount.incrementAndGet()
+                                        event(webSocket,tool())
+                                        if(drop){webSocket.close(1001,"lost acknowledgement");return}
+                                        receipt()
+                                    }
+                                    "session.events.since" -> obj("replay_epoch" to "one","snapshot_required" to (!drop || ambiguous),
+                                        "events" to JSONArray().put(tool()))
+                                    "session.resume" -> if(drop && !ambiguous) snapshot().put("pending",JSONArray().put(receipt().put("input_id",submission))) else snapshot()
+                                    "prompt.receipt" -> {
+                                        if(params.str("admission_id")!="owner-id" || !params.optBoolean("include_result")) return
+                                        checked.incrementAndGet()
+                                        receipt().put("status","terminal").put("result",obj("final_response" to "One result"))
+                                    }
+                                    else -> obj()
+                                }
+                                webSocket.send(obj("jsonrpc" to "2.0","id" to frame.getString("id"),"result" to result).toString())
+                            }
+                            override fun onClosing(webSocket:WebSocket,code:Int,reason:String){webSocket.close(1000,null)}
+                        })
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        val db=Store(app,file)
+        try {
+            db.seal(server.url("/").toString().removeSuffix("/"),obj("user_id" to "test","access_token" to "fake"))
+            val first=Pocket(app,db,Network(db,client))
+            first.foreground(true)
+            suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
+                withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            waitFor(first){it.ready}
+            first.send("Read my note")
+            waitFor(first){ it.last!=null && (if(drop) !it.ready else it.last?.tools?.isNotEmpty()==true) }
+            first.foreground(false)
+            waitFor(first){it.status=="Offline"}
+            val reopened=Store(app,file)
+            val second=Pocket(app,reopened,Network(reopened,client))
+            second.foreground(true)
+            if(ambiguous){
+                waitFor(second){it.ready && it.last?.phase==Phase.Unconfirmed}
+                second.check()
+                waitFor(second){it.ready && tickets.get()>=3 && it.last?.phase==Phase.Unconfirmed}
+                second.send("Another message")
+                delay(300)
+                assertEquals(1,submitCount.get())
+                assertEquals(1,second.ui.value.turns.size)
+                assertEquals(0,checked.get())
+            } else {
+            val result=waitFor(second){it.last?.phase==Phase.Done}
+            assertEquals("One result",result.turns.single().answer)
+            assertEquals(submission,result.turns.single().id)
+            assertEquals(1,result.turns.single().tools.size)
+            assertEquals(1,submitCount.get())
+            assertEquals(1,toolCount.get())
+            assertEquals(1,checked.get())
+            assertEquals(2,tickets.get())
+            assertEquals(2,valid.get())
+            }
+            second.foreground(false)
+            waitFor(second){it.status=="Offline"}
+            reopened.close()
+        } finally {
+            db.close()
+            server.shutdown()
+            app.deleteDatabase(file)
+        }
+        Unit
+    }
+}
