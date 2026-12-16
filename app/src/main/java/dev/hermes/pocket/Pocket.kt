@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import okhttp3.*
 import org.json.JSONObject
 import java.net.*
@@ -35,7 +36,10 @@ data class Screen(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Store(app),
-    private val network:Network=Network(db)):AndroidViewModel(app) {
+    private val network:Network=Network(db),
+    private val openBrowser:(String)->Unit={ url ->
+        app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }):AndroidViewModel(app) {
     private val io=Dispatchers.IO.limitedParallelism(1)
     private val state=MutableStateFlow(Screen())
     val ui=state.asStateFlow()
@@ -44,6 +48,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         set(value){ state.value=value }
     private var socket:WebSocket?=null
     private var listener:ServerSocket?=null
+    private var signInJob:Job?=null
+    private val visible=MutableStateFlow(false)
     private var session=""
     private var epoch=""
     private var sequence=0L
@@ -80,10 +86,16 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             val route=if(db["route"]==Route.Internet.name) Route.Internet else Route.Private
             s=s.copy(host=db["host"],route=route,turns=db.history(),profile=db["profile"],model=db["model"],
                 status="Offline",needsLogin=db["host"].isNotEmpty() && db["login"].isEmpty())
+            if(db["pairing"]=="started"){
+                db["pairing"]=""
+                if(s.host.isBlank() || s.needsLogin)
+                    s=s.copy(error="Pocket closed during sign-in. Start again here and return through Recent apps.")
+            }
         }
     }
     fun foreground(on:Boolean)=runIO {
         active=on
+        visible.value=on
         if(!s.preview && !s.login && s.host.isNotEmpty()){
             if(on && !s.needsLogin) connect() else if(!on) disconnect()
         }
@@ -114,25 +126,46 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         disconnect()
         val server=ServerSocket(0,4,InetAddress.getByName("127.0.0.1"))
         listener=server
+        db["pairing"]="started"
         val pinned=db["provider"].ifEmpty { if(s.host.isNotBlank()) "basic" else "" }
         s=s.copy(login=true,route=route,error="",status="Waiting for browser")
-        viewModelScope.launch(Dispatchers.IO) {
+        signInJob=viewModelScope.launch(Dispatchers.IO) {
             val result=runCatching { server.use {
-                network.signIn(host,server,route,pinned) { url ->
-                    getApplication<Application>().startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+                network.signIn(host,server,route,pinned,beforeExchange={
+                    // On metered networks Android can block a background app's traffic.
+                    // The code lives only in this coroutine. Hermes allows 120 seconds.
+                    val received=android.os.SystemClock.elapsedRealtime()
+                    if(withTimeoutOrNull(90_000L){ visible.first { it } }!=true ||
+                        android.os.SystemClock.elapsedRealtime()-received>=90_000L)
+                        throw PairingProblem("Sign-in timed out. Start again and switch back to Pocket right away.")
+                    withContext(io) {
+                        if(listener!==server) throw CancellationException()
+                        s=s.copy(status="Finishing sign-in…")
+                    }
+                },browser=openBrowser)
             } }
             runIO {
                 if(listener!==server) return@runIO
                 listener=null
+                signInJob=null
+                db["pairing"]=""
                 s=s.copy(login=false,status="Offline")
                 result.onSuccess {
-                    db.seal(host,it,route)
+                    try { db.seal(host,it,route) }
+                    catch(_:IllegalArgumentException){
+                        s=s.copy(error="Use the same gateway and account as your saved chat.")
+                        return@runIO
+                    }
+                    catch(_:java.security.GeneralSecurityException){
+                        s=s.copy(error="Android couldn’t save sign-in securely. Unlock the phone and try again.")
+                        return@runIO
+                    }
                     s=s.copy(host=host,needsLogin=false)
                     if(active) connect()
                 }.onFailure {
                     s=s.copy(error=when(it){
                         is PairingProblem -> it.explanation
+                        is SocketTimeoutException -> "Sign-in timed out. Start again and finish in the browser within three minutes."
                         is Status -> "Gateway sign-in returned HTTP ${it.code}. Check the Webapp URL and sign-in settings."
                         is java.io.IOException -> reason(it)
                         else -> "Couldn’t start sign-in. Check that the address opens the Hermes Webapp."
@@ -141,9 +174,18 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             }
         }
     }
-    fun cancelLogin()=runIO { listener?.close(); listener=null; s=s.copy(login=false,status="Offline") }
+    fun cancelLogin()=runIO {
+        signInJob?.cancel()
+        signInJob=null
+        listener?.close()
+        listener=null
+        db["pairing"]=""
+        s=s.copy(login=false,status="Offline")
+    }
     fun forget()=runIO {
         disconnect()
+        signInJob?.cancel()
+        signInJob=null
         listener?.close()
         listener=null
         if(!s.preview) db.reset()

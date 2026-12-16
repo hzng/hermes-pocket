@@ -21,7 +21,7 @@ fun origin(raw:String):String {
 // Hermes exposes this small, unauthenticated list on the Webapp sign-in gate.
 // Never negotiate a password provider over an Internet tunnel.
 enum class Route { Internet, Private }
-class PairingProblem(val explanation:String): IOException(explanation)
+class PairingProblem(val explanation:String, cause:Throwable?=null): IOException(explanation,cause)
 fun selectLogin(route:Route, providers:JSONObject, pinned:String=""):String {
     val listed=providers.rows("providers")
     val ids=listed.map { it.str("name") }
@@ -51,7 +51,7 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
     .pingInterval(15,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).build()) {
     private fun post(path:String, data:JSONObject) = Request.Builder().url(path)
         .post(data.toString().toRequestBody("application/json".toMediaType()))
-    private fun execute(builder:Request.Builder):JSONObject = client.newCall(builder.build()).execute().use {
+    private fun execute(builder:Request.Builder, transport:OkHttpClient=client):JSONObject = transport.newCall(builder.build()).execute().use {
         if(!it.isSuccessful) throw Status(it.code)
         val body=it.body!!.string().trimStart()
         if(body.startsWith("[")) obj("items" to org.json.JSONArray(body)) else JSONObject(body)
@@ -80,7 +80,8 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
         return client.newWebSocket(req,listener)
     }
     private fun b64(bytes:ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.NO_PADDING or Base64.URL_SAFE)
-    fun signIn(host:String, socket:ServerSocket, route:Route, pinned:String, browser:(String)->Unit):JSONObject {
+    suspend fun signIn(host:String, socket:ServerSocket, route:Route, pinned:String,
+                       beforeExchange:suspend ()->Unit={}, browser:(String)->Unit):JSONObject {
         val providers=execute(Request.Builder().url("$host/api/auth/providers"))
         val provider=selectLogin(route,providers,pinned)
         if(socket.isClosed) throw SocketException("Sign-in cancelled")
@@ -111,13 +112,46 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
                 val callback=(local+path).toHttpUrlOrNull()
                 val code=callback?.takeIf { it.encodedPath=="/callback" && it.queryParameter("state")==state }?.queryParameter("code")
                 val status=if(code.isNullOrBlank()) "400 Bad Request" else "200 OK"
-                val message=if(code.isNullOrBlank()) "Invalid callback." else "Return to Hermes Pocket to finish connecting."
-                peer.getOutputStream().write(("HTTP/1.1 $status\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n$message").toByteArray())
+                val message=if(code.isNullOrBlank()) "Invalid callback." else
+                    "Switch back to Hermes Pocket now using Android Recent apps. Keep Pocket open until you see Connected. You can close this tab."
+                // The browser may close this tab as soon as the redirect arrives.
+                // A broken response pipe must not discard a validated callback.
+                try {
+                    peer.getOutputStream().write(("HTTP/1.1 $status\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n$message").toByteArray())
+                } catch(_:IOException) { /* only the browser notice was lost */ }
                 code
             }
-            if(!code.isNullOrEmpty()) {
-                val credentials=execute(post("$host/auth/native/token",obj("code" to code,"code_verifier" to verifier)))
+            if(!code.isNullOrBlank()) {
+                socket.close()
+                beforeExchange()
+                // Never reuse the discovery connection across the browser round trip.
+                // Hermes consumes each code once, even on a failed redemption.
+                val fresh=client.newBuilder().connectionPool(ConnectionPool(1,5,TimeUnit.SECONDS))
+                    .followRedirects(false).retryOnConnectionFailure(false).callTimeout(25,TimeUnit.SECONDS).build()
+                val credentials=try {
+                    execute(post("$host/auth/native/token",obj("code" to code,"code_verifier" to verifier)),fresh)
+                } catch(e:Status) {
+                    throw PairingProblem(when(e.code){
+                        400 -> "Sign-in code expired or was rejected. Start a new sign-in in Pocket."
+                        else -> "Code exchange returned HTTP ${e.code}. Check the gateway’s native sign-in route."
+                    })
+                } catch(_:javax.net.ssl.SSLException){
+                    throw PairingProblem("Couldn’t verify HTTPS when completing sign-in. Check the gateway certificate.")
+                } catch(e:IOException){
+                    val hint=if(route==Route.Private) "Check Tailscale or Wi-Fi" else "Check your tunnel"
+                    val issue=when(e) {
+                        is UnknownHostException -> "couldn’t resolve the gateway address"
+                        is ConnectException -> "couldn’t open a new connection"
+                        is java.io.InterruptedIOException -> "timed out contacting the gateway"
+                        else -> "lost contact with the gateway"
+                    }
+                    throw PairingProblem("Pocket received the code but $issue. $hint and start a new sign-in.",e)
+                } catch(_:org.json.JSONException) {
+                    throw PairingProblem("Code exchange returned an unreadable response. Check the gateway address.")
+                }
                 if(credentials.str("provider")!=provider) throw PairingProblem("The gateway returned a different sign-in provider.")
+                if(credentials.str("access_token").isBlank() || credentials.str("user_id").isBlank())
+                    throw PairingProblem("The gateway returned an incomplete sign-in. Check the Webapp configuration.")
                 return credentials
             }
         }

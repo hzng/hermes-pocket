@@ -156,6 +156,7 @@ class MainActivity:ComponentActivity() {
                 decorationBox={ field -> Box { if(url.isBlank()) Text(if(route==Route.Internet)"https://hermes.example.com" else "https://your-pi.tailnet.ts.net",color=Muted); field() } })
             Text(if(route==Route.Internet)"Use your Pi’s HTTPS tunnel with Nous or OIDC." else "Use Tailscale away from home, or a trusted LAN.",
                 color=Muted,fontSize=13.sp,lineHeight=18.sp,modifier=Modifier.fillMaxWidth().padding(top=9.dp))
+            if(s.login) Text(s.status,color=Lime,modifier=Modifier.padding(top=8.dp))
             if(s.error.isNotEmpty()) Text(s.error,color=Warning,modifier=Modifier.padding(top=8.dp))
             Spacer(Modifier.height(14.dp))
             Button({ if(s.login) vm.cancelLogin() else vm.pair(url,route) },Modifier.fillMaxWidth().height(56.dp).starBorder(),shape=RoundedCornerShape(18.dp)){

@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.0/HermesPocket-v0.2.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.0" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.1/HermesPocket-v0.2.1-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.1" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.0/HermesPocket-v0.2.0-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.1/HermesPocket-v0.2.1-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.1">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@ Download the APK on a trusted Android device, open it and choose **Install**. La
 - **Internet** uses an outbound HTTPS tunnel such as Cloudflare Tunnel. No Android VPN is required. Use Nous or owner-only OIDC and disable password sign-in before publishing the route. Do not forward port 9120.
 
 1. With Wi-Fi off, open the Pi’s HTTPS address in your Android browser. Verify that it requires the expected login. The Webapp must run at the root of the hostname with a certificate Android trusts.
-2. Choose the matching mode, enter the same address in Pocket and tap **Connect to Hermes**. Enter credentials only on your own Hermes sign-in page. After the browser callback, return to Pocket. The loopback listener exists for up to three minutes. Pair again if Android killed the app during login.
+2. Choose the matching mode, enter the same address in Pocket and tap **Connect to Hermes**. Enter credentials only on your own Hermes sign-in page. Complete the browser step within three minutes. When the browser asks you to return, switch back using Android Recent apps within 90 seconds. Keep Pocket open until **Connected** appears under Hermes. If the code expires or Android closes Pocket, start a fresh sign-in from Pocket.
 3. Check the connected host, returned version and profile in Settings. Only use a trusted personal Pi. A Webapp login can exercise operator privileges. No provider keys or full configuration are requested. The native tokens use AES-GCM with an Android Keystore key. The history itself resides in app-private SQLite without additional encryption. Backup is disabled. Clearing app storage or forgetting the device loses this phone’s timeline. Forgetting does not revoke the server session or stop active tools.
 4. The app creates a dedicated GUI session with a stable request ID. No session picker, lookup by title or messaging adapter is used. **Fresh context** opens another session and leaves earlier bubbles available on this device. Avoid other writers in this session. Pocket displays exchanges started here, not every outside edit of the server transcript.
 

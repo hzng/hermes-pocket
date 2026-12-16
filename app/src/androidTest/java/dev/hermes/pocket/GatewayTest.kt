@@ -34,8 +34,12 @@ class GatewayTest {
     @Test fun tunnelSignInWithNous()=loginThrough(Route.Internet,"nous")
     @Test fun tunnelSignInWithOidc()=loginThrough(Route.Internet,"self-hosted")
     @Test fun networkHandoffWhileRunning()=scenario(false,handoff=true)
+    @Test fun browserReturnConnectsOnce()=scenario(false,login=Login.Return)
+    @Test fun cancelBeforeReturnDoesNotRedeem()=scenario(false,login=Login.Cancel)
+    @Test fun expiredCodeShowsRecoveryWithoutRetry()=scenario(false,login=Login.Expired)
+    private enum class Login { Return, Cancel, Expired }
 
-    private fun loginThrough(route:Route,provider:String){
+    private fun loginThrough(route:Route,provider:String)=runBlocking<Unit>{
         val app=ApplicationProvider.getApplicationContext<Application>()
         val db=Store(app,"pkce-test.db")
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
@@ -73,6 +77,7 @@ class GatewayTest {
             assertNull(check.getHeader("Authorization"))
             val request=server.takeRequest()
             assertEquals("/auth/native/token",request.path)
+            assertEquals("Must use a new connection after browser login",0,request.sequenceNumber)
             val payload=JSONObject(request.body.readUtf8())
             assertEquals("right-code",payload.getString("code"))
             val digest=MessageDigest.getInstance("SHA-256").digest(payload.getString("code_verifier").toByteArray())
@@ -88,14 +93,16 @@ class GatewayTest {
         }
     }
 
-    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false) = runBlocking {
+    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
-        val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
         val tls=HandshakeCertificates.Builder().heldCertificate(cert).build()
         val trust=HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         val client=OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(),trust.trustManager)
-            .protocols(listOf(Protocol.HTTP_1_1)).build()
+            .dns(object:Dns {
+                override fun lookup(hostname:String)=listOf(InetAddress.getByName("127.0.0.1"))
+            }).protocols(listOf(Protocol.HTTP_1_1)).build()
         val server=MockWebServer()
         server.useHttps(tls.sslSocketFactory(),false)
         val sid="local-mobile"
@@ -104,6 +111,7 @@ class GatewayTest {
         val tickets=AtomicInteger()
         val valid=AtomicInteger()
         val checked=AtomicInteger()
+        val exchanges=AtomicInteger()
         var submission=""
         val ref=obj("session_id" to sid)
         fun receipt()=obj("ref" to ref,"admission_id" to "owner-id","status" to "started","execution_generation" to 1)
@@ -114,6 +122,13 @@ class GatewayTest {
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher(){
             override fun dispatch(request:RecordedRequest):MockResponse {
                 val path=request.requestUrl!!.encodedPath
+                if(login!=null && path=="/api/auth/providers")
+                    return MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")
+                if(login!=null && path=="/auth/native/token"){
+                    exchanges.incrementAndGet()
+                    if(login==Login.Expired) return MockResponse().setResponseCode(400)
+                    return MockResponse().setBody("""{"provider":"basic","user_id":"test","access_token":"fake"}""")
+                }
                 if(path!="/api/ws" && request.getHeader("Authorization")!="Bearer fake")
                     return MockResponse().setResponseCode(401)
                 return when(path){
@@ -169,14 +184,48 @@ class GatewayTest {
                 }
             }
         }
-        server.start()
+        server.start(InetAddress.getByName("127.0.0.1"),0)
         val db=Store(app,file)
         try {
-            db.seal(server.url("/").toString().removeSuffix("/"),obj("user_id" to "test","access_token" to "fake"))
-            val first=Pocket(app,db,Network(db,client))
+            if(login==null) db.seal(server.url("/").toString().removeSuffix("/"),obj("user_id" to "test","access_token" to "fake"))
+            val browser=CompletableDeferred<HttpUrl>()
+            val first=Pocket(app,db,Network(db,client)){ browser.complete(it.toHttpUrl()) }
             first.foreground(true)
             suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
                 withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            if(login!=null) {
+                first.pair("https://pi.test:${server.port}",Route.Private)
+                val url=withTimeout(10000){browser.await()}
+                first.foreground(false)
+                val local=url.queryParameter("redirect_uri")!!.toHttpUrl()
+                val state=url.queryParameter("state")
+                Socket(local.host,local.port).use { socket ->
+                    socket.soTimeout=5000
+                    socket.getOutputStream().write(("GET /callback?state=$state&code=one-use HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").toByteArray())
+                    val notice=socket.getInputStream().bufferedReader().readText()
+                    assertTrue(notice.contains("Recent apps"))
+                    assertFalse(notice.contains("one-use"))
+                }
+                delay(400)
+                assertTrue(first.ui.value.login)
+                assertEquals(0,exchanges.get())
+                if(login==Login.Cancel) first.cancelLogin()
+                first.foreground(true)
+                if(login!=Login.Return){
+                    val end=waitFor(first){!it.login && (login==Login.Cancel || it.error.isNotEmpty())}
+                    if(login==Login.Expired) assertTrue(end.error.contains("expired"))
+                    assertEquals("",db["login"])
+                    assertEquals(if(login==Login.Expired) 1 else 0,exchanges.get())
+                    return@runBlocking
+                }
+                assertEquals("Connected",waitFor(first){it.ready}.status)
+                assertEquals(1,exchanges.get())
+                assertEquals(1,valid.get())
+                assertEquals("fake",db.login().str("access_token"))
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             waitFor(first){it.ready}
             first.send("Read my note")
             waitFor(first){ it.last!=null && (if(drop) !it.ready else it.last?.tools?.isNotEmpty()==true) }

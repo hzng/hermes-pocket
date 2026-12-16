@@ -72,6 +72,18 @@ This option makes the Hermes sign-in page publicly reachable. A TLS-terminating 
 
 Existing v0.1.1 pairings keep their original host and login. If your saved URL already uses Tailscale, just connect Tailscale on both devices. For a different host, Pocket requires fresh pairing. **Forget this device** removes local history and credentials. It does not cancel running work or revoke the server login. Review pending tasks first and only use this if you accept losing this phone’s history.
 
+## If the browser says to return but you still see the pairing screen
+
+1. Switch to Pocket using Android Recent apps immediately. Keep the app open while it says **Finishing sign-in…**. With v0.2.1, Pocket waits for you to return before it exchanges the code on a fresh HTTPS connection. It waits up to 90 seconds. Hermes [expires the one-time code after 120 seconds](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/native_flow.py).
+2. Look under **Hermes** for **Connected**. The empty chat says **What’s on your mind?**. If you see an error on the address screen, note the wording before trying again. Start any new sign-in in Pocket. Reloading a browser callback cannot create a new code.
+3. For an optional check on a default Pi installation, use the following command over SSH. It prints only event names.
+
+   ```sh
+   grep -oE 'native_code_issued|native_token_success|native_token_failure' ~/.hermes/logs/dashboard-auth.log | tail -10
+   ```
+
+   A code issued without a subsequent result means the log does not confirm that the exchange finished. A success followed by an offline chat points to a later step, such as opening the gateway socket. Never share the callback URL, raw logs, sign-in codes or tokens.
+
 ## Recovery
 
 If locked out, disable the tunnel route or remove only the Serve route you added. Use SSH or the console to restore your saved Webapp and authentication settings. Restart the gateway after the previous configuration is restored. Keep any tunnel token out of issues, screenshots and chat.
