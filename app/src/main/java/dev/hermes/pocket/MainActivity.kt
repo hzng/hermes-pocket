@@ -59,7 +59,7 @@ class MainActivity:ComponentActivity() {
                 val s by vm.ui.collectAsStateWithLifecycle()
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding().imePadding(),contentAlignment=Alignment.Center){
-                        if(s.host.isEmpty() && !s.preview) Welcome(s,vm) else Chat(s,vm)
+                        if(s.host.isEmpty() && !s.preview) Welcome(s,vm) else Workspace(s,vm)
                     }
                 }
             }
@@ -67,6 +67,7 @@ class MainActivity:ComponentActivity() {
     }
     override fun onNewIntent(intent:Intent){ super.onNewIntent(intent); accept(intent) }
     private fun accept(i:Intent){
+        if(i.action=="dev.hermes.pocket.OPEN_TURN") vm.navigate(Tab.Chat)
         if(i.action==Intent.ACTION_SEND && i.type=="text/plain")
             i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { vm.share(it.toString().take(64000)) }
     }
@@ -180,18 +181,16 @@ class MainActivity:ComponentActivity() {
     },confirmButton={ TextButton({help=false}){ Text("Got it") } })
 }
 
-@Composable private fun Chat(s:Screen,vm:Pocket){
+@Composable internal fun Chat(s:Screen,vm:Pocket){
     val scroll=rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
-    var settings by rememberSaveable { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
     val keyboard=LocalSoftwareKeyboardController.current
     val last=s.last
     val mood=if(s.mood==Mood.Idle && draft.isNotEmpty()) Mood.Curious else s.mood
-    LaunchedEffect(s.pendingDraft){
-        if(s.pendingDraft.isNotBlank()){
-            draft=listOf(draft,s.pendingDraft).filter { it.isNotEmpty() }.joinToString("\n")
-            vm.consumeShare()
+    LaunchedEffect(s.draftInsert){
+        if(s.draftInsert.isNotBlank()){
+            draft=listOf(draft,s.draftInsert).filter { it.isNotEmpty() }.joinToString("\n")
+            vm.consumeInsert()
         }
     }
     LaunchedEffect(draft,s.ready){ vm.suggest(draft) }
@@ -217,8 +216,7 @@ class MainActivity:ComponentActivity() {
                     Text(s.status,color=Muted,fontSize=13.sp)
                 }
             }
-            IconButton({vm.skills()}){ Icon(Icons.AutoMirrored.Filled.List,"Skills") }
-            IconButton({settings=true}){ Icon(Icons.Default.Settings,"Settings") }
+            TextButton({vm.fresh()},enabled=s.ready && !s.busy){Text("Fresh context")}
         }
         HorizontalDivider(color=Line)
         if(s.error.isNotEmpty() || s.needsLogin) Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
@@ -240,7 +238,7 @@ class MainActivity:ComponentActivity() {
         val challenge=s.challenge
         if(challenge!=null) Approval(challenge,vm)
         if(s.options.isNotEmpty()) Suggestions(s.options) { item ->
-            if(item.value in listOf("/model","/new","/skills","/connectors") && !s.busy){
+            if(item.value in listOf("/model","/new","/skills","/connectors","/vault","/setup","/compress") && !s.busy){
                 vm.send(item.value); draft=""; keyboard?.hide()
             } else draft=item.value+" "
         }
@@ -267,12 +265,6 @@ class MainActivity:ComponentActivity() {
             }
         }
     }
-    if(settings) SettingsSheet(s,vm,{settings=false},{settings=false;confirm=true})
-    if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Forget this phone’s chat?")},
-        text={Text("Remove the login and local history. Your Pi keeps its session and any running work.")},
-        confirmButton={TextButton({confirm=false;vm.forget()}){Text("Forget",color=Warning)}},
-        dismissButton={TextButton({confirm=false}){Text("Cancel")}})
-    s.panel?.let { Library(it,vm) }
 }
 
 @Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,
@@ -316,39 +308,36 @@ class MainActivity:ComponentActivity() {
         if(approval && !q.has("edit")) Row {
             for(choice in listOf("deny","once")) if(choice in q.strings("choices"))
                 TextButton({vm.approve(q,choice)}){ Text(if(choice=="once")"Allow once" else "Deny") }
-        } else Text("Open this mobile session in Hermes Webapp to respond.",color=Muted)
+        } else if(q.str("kind")=="clarify"){
+            var answer by remember(q.str("prompt_id")){mutableStateOf("")}
+            Row(Modifier.horizontalScroll(rememberScrollState())){
+                q.strings("choices").forEach { option -> TextButton({answer=option}){ Text(option) } }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically){
+                OutlinedTextField(answer,{answer=it},Modifier.weight(1f),placeholder={Text("Your answer")},maxLines=3)
+                TextButton({vm.clarify(q,answer)},enabled=answer.isNotBlank()){ Text("Reply") }
+            }
+        } else Text("Review this edit in Hermes Webapp.",color=Muted)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun SettingsSheet(s:Screen,vm:Pocket,close:()->Unit,forget:()->Unit){
-    ModalBottomSheet(onDismissRequest=close,containerColor=Card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=25.dp,vertical=12.dp)){
-            Text("Settings",fontSize=25.sp,fontWeight=FontWeight.SemiBold)
-            Spacer(Modifier.height(20.dp))
-            Text(if(s.preview)"Offline preview" else s.host)
-            if(!s.preview) Text("${s.route.name} · Hermes gateway",color=Lime,fontSize=14.sp)
-            Text(if(s.preview)"Sample conversation • No network requests" else "Hermes ${s.version}  ·  ${s.profile}",color=Muted)
-            Spacer(Modifier.height(18.dp))
-            if(!s.preview) TextButton({close();vm.check()}){Text("Reconnect")}
-            TextButton({close();vm.models()},enabled=s.ready && !s.busy){Text("Change model")}
-            TextButton({close();vm.connectors()}){Text("Connected apps")}
-            TextButton({close();vm.fresh()},enabled=s.ready && !s.busy){Text("Fresh context")}
-            TextButton({if(s.preview){close();vm.forget()} else forget()}){Text(if(s.preview)"Exit preview" else "Forget this device",color=Warning)}
-            Spacer(Modifier.height(20.dp))
-            Text("If pairing fails, check your private network, then open the Webapp in your browser. Recover host settings over SSH or the Pi console.",color=Muted,fontSize=14.sp)
-            Spacer(Modifier.height(32.dp))
-        }
-    }
-}
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun Library(panel:Panel,vm:Pocket){
+@Composable internal fun Library(panel:Panel,vm:Pocket,s:Screen){
     var filter by remember(panel.title){ mutableStateOf("") }
     ModalBottomSheet(onDismissRequest={vm.closePanel()},containerColor=Card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         Column(Modifier.fillMaxWidth().padding(horizontal=22.dp)){
             Text(panel.title,fontSize=24.sp,fontWeight=FontWeight.SemiBold)
             Spacer(Modifier.height(14.dp))
-            if(panel.title=="Fresh context") {
+            if(panel.title=="Change profile default" || panel.title=="Confirm model cost"){
+                Text(panel.note)
+                Row {
+                    TextButton({vm.closePanel()}){Text("Cancel")}
+                    Button({vm.applyDefault()},enabled=!s.busy && s.ready){Text("Apply to profile")}
+                }
+            } else if(panel.title=="Compact context"){
+                Text(panel.note)
+                Button({vm.confirmCompress()},Modifier.padding(vertical=15.dp)){Text("Compact")}
+            } else if(panel.title=="Fresh context") {
                 Text(panel.note)
                 Button({vm.renew()},Modifier.padding(vertical=15.dp)){ Text("Start fresh") }
             } else if(panel.note.isNotEmpty()) SelectionContainer {
@@ -358,7 +347,7 @@ class MainActivity:ComponentActivity() {
                 LazyColumn(contentPadding=PaddingValues(bottom=24.dp)){
                     items(panel.items.filter { it.title.contains(filter,true) || it.detail.contains(filter,true) }){ item ->
                         Column(Modifier.fillMaxWidth().clickable(enabled=panel.title!="Connected apps"){
-                            if(panel.title=="Models") vm.choose(item) else vm.skill(item)
+                            if(panel.title=="Models" || panel.title=="Default model") vm.choose(item)
                         }.padding(vertical=14.dp)){
                             Text(item.title,fontWeight=FontWeight.Medium)
                             Text(item.detail,color=Muted,fontSize=14.sp,maxLines=3,overflow=TextOverflow.Ellipsis)

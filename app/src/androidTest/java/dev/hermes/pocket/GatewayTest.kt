@@ -26,6 +26,36 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @RunWith(AndroidJUnit4::class)
 class GatewayTest {
+    @Test fun workspaceUsesSeparateSourcesAndNeverAutosends() = scenario(false,features=true)
+    @Test fun approvalNotificationOpensWithoutPromptDetails() {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        org.junit.Assume.assumeTrue(TurnWatch.allowed(app))
+        val manager=app.getSystemService(android.app.NotificationManager::class.java)
+        // The animated sign-in scene continuously schedules frames. Observe resume
+        // directly instead of waiting for the whole main queue to become idle.
+        val instrument=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val monitor=instrument.addMonitor(MainActivity::class.java.name,null,false)
+        app.startActivity(android.content.Intent(app,MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        val activity=instrument.waitForMonitorWithTimeout(monitor,10000) ?: error("No activity")
+        runBlocking {
+            try {
+                withTimeout(10000) { while(!withContext(Dispatchers.Main){activity.hasWindowFocus()}) delay(100) }
+                assertTrue(TurnWatch.begin(activity))
+                TurnWatch.display("approval")
+                val notice=withTimeout(5000) {
+                    while(manager.activeNotifications.none {it.id==42}) delay(100)
+                    manager.activeNotifications.first {it.id==42}.notification
+                }
+                assertEquals("Hermes needs approval",notice.extras.getString(android.app.Notification.EXTRA_TITLE))
+                assertEquals("Open Pocket to review this request",notice.extras.getString(android.app.Notification.EXTRA_TEXT))
+                assertNotNull(notice.contentIntent)
+            } finally {
+                TurnWatch.end()
+                withContext(Dispatchers.Main){activity.finish()}
+            }
+        }
+    }
     @Test fun droppedAckWhileToolRuns() = scenario(true)
     @Test fun lockedAfterAckAndReplayGap() = scenario(false)
     @Test fun ambiguousGapIsReadOnlyEvenAfterCheckAgain() = scenario(true,true)
@@ -100,7 +130,7 @@ class GatewayTest {
     }
 
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
-                         refusal:String?=null,legacyRetry:Boolean?=null) = runBlocking {
+                         refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -129,6 +159,15 @@ class GatewayTest {
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher(){
             override fun dispatch(request:RecordedRequest):MockResponse {
                 val path=request.requestUrl!!.encodedPath
+                if(features && request.getHeader("Authorization")=="Bearer fake"){
+                    if(path=="/api/skills" && request.requestUrl!!.query==null)
+                        return MockResponse().setBody("""{"items":[{"name":"trip","enabled":true}]}""")
+                    if(path=="/api/model/set" && request.method=="POST"){
+                        val change=JSONObject(request.body.readUtf8())
+                        if(change.str("model")=="small" && change.str("provider")=="demo" && change.str("scope")=="main")
+                            return MockResponse().setBody("""{"ok":true}""")
+                    }
+                }
                 if(login!=null && path=="/api/auth/providers")
                     return MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")
                 if(login!=null && path=="/auth/native/token"){
@@ -162,8 +201,14 @@ class GatewayTest {
                                 val method=frame.getString("method")
                                 val result=when(method){
                                     "runtime.describe" -> obj("profile_id" to "default","capabilities" to JSONArray(listOf(
-                                        "durable-admission-v1","event-replay-v1","session-client-v1")),
+                                        "durable-admission-v1","event-replay-v1","session-client-v1","plugin-rpc-v1")),
                                         "session_create" to obj("sources" to JSONArray().put("gui")))
+                                    "plugin.pocketnotes.vault" -> if(params.str("session_id")==sid && params.str("op")=="list")
+                                        obj("vault" to "Travel","paths" to JSONArray().put("Trip.md")) else obj("error" to "invalid_path")
+                                    "model.options" -> obj("providers" to JSONArray().put(obj("slug" to "demo","name" to "Demo",
+                                        "models" to JSONArray().put("small").put("offline"),"unavailable_models" to JSONArray().put("offline"))))
+                                    "connectors.list" -> obj("available" to true,"connectors" to JSONArray()
+                                        .put(obj("connector" to "calendar","connected" to true)).put(obj("connector" to "mail","connected" to false)))
                                     "session.create" -> {
                                         if(params.str("source")!="gui" || params.has("title")) return
                                         snapshot()
@@ -225,6 +270,30 @@ class GatewayTest {
             first.foreground(true)
             suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
                 withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            if(features){
+                waitFor(first){it.ready}
+                first.share("/new")
+                first.askShared()
+                val draft=waitFor(first){it.draftInsert.isNotEmpty()}.draftInsert
+                assertTrue(draft.endsWith("/new") && !draft.startsWith("/"))
+                first.notes.list()
+                val vault=withTimeout(5000){first.notes.ui.first{!it.loading}}
+                assertEquals("Trip.md",vault.paths.single())
+                first.skills()
+                waitFor(first){it.skills.singleOrNull()?.name=="trip"}
+                first.connectors()
+                waitFor(first){it.panel?.items?.singleOrNull()?.title=="calendar"}
+                first.models(true)
+                val model=waitFor(first){it.panel?.items?.singleOrNull()?.title=="small"}.panel!!.items.single()
+                first.choose(model)
+                waitFor(first){it.panel?.title=="Change profile default"}
+                first.applyDefault()
+                waitFor(first){it.panel?.title=="Profile updated"}
+                assertEquals(0,submitCount.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             if(legacyRetry!=null){
                 waitFor(first){it.ready && it.reviewId=="original-id"}
                 first.check()

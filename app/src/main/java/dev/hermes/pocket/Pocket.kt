@@ -15,13 +15,18 @@ import java.net.*
 import kotlin.math.min
 
 data class Item(val title:String,val detail:String="",val value:String=title)
+enum class Tab { Chat, Skills, Vault, Setup }
+data class Skill(val name:String,val summary:String,val enabled:Boolean,val origin:String)
 data class Panel(val title:String,val items:List<Item> = emptyList(),val note:String="")
 data class Screen(
     val host:String="", val route:Route=Route.Private, val preview:Boolean=false, val ready:Boolean=false, val login:Boolean=false,
     val status:String="Starting…", val version:String="", val profile:String="", val model:String="",
     val turns:List<Turn> = emptyList(), val activity:String="", val success:Boolean=false,
     val options:List<Item> = emptyList(), val panel:Panel?=null, val challenge:JSONObject?=null,
-    val error:String="", val needsLogin:Boolean=false, val pendingDraft:String="", val reviewId:String=""
+    val error:String="", val needsLogin:Boolean=false, val pendingDraft:String="", val reviewId:String="",
+    val tab:Tab=Tab.Chat,val capabilities:List<String> = emptyList(),val commands:Int=0,
+    val skills:List<Skill> = emptyList(),val skillStatus:String="",val detail:Skill?=null,val skillBody:String="",
+    val setup:String="",val alerts:Boolean=false,val draftInsert:String=""
 ) {
     val last get() = turns.lastOrNull()
     val busy get() = last?.busy==true
@@ -56,6 +61,48 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private var revision=0L
     private var generation=0L
     private var active=false
+    private var watching=false
+    private var watchTimer:Job?=null
+    val notes=Notes { params,callback ->
+        runIO {
+            fun finish(value:JSONObject){ viewModelScope.launch(Dispatchers.Main){callback(value)} }
+            if(!s.ready || s.preview) finish(obj("error" to "offline"))
+            else if("plugin-rpc-v1" !in s.capabilities) finish(obj("error" to "unsupported"))
+            else {
+                params.put("session_id",session)
+                rpc("plugin.pocketnotes.vault",params,onError={err ->
+                    val reason=err.optJSONObject("data")?.str("reason").orEmpty()
+                    finish(obj("error" to if(err.optInt("code")==-32601) "unknown_method" else reason.ifEmpty {"failed"}))
+                }){ finish(it ?: obj("error" to "failed")) }
+            }
+        }
+    }
+    private fun stopWatch(){
+        watchTimer?.cancel()
+        if(watching) TurnWatch.end()
+        watching=false
+    }
+    private fun watch(){
+        if(s.preview || !s.alerts || !s.busy || s.last?.review==true) { stopWatch(); return }
+        if(!watching && active){
+            watching=TurnWatch.begin(getApplication())
+            if(!watching){
+                s=s.copy(error="Approval alerts unavailable. Check Android notification permission.")
+                return
+            }
+            watchTimer=viewModelScope.launch(io) {
+                delay(30*60*1000L)
+                stopWatch()
+                if(!active) disconnect()
+            }
+        }
+        if(watching) TurnWatch.display(s.challenge?.str("kind") ?: "working")
+    }
+    fun alerts(enabled:Boolean)=runIO {
+        db["alerts"]=enabled.toString()
+        s=s.copy(alerts=enabled)
+        watch()
+    }
     private var retries=0
     private var reconnect:Job?=null
     private var completion:Job?=null
@@ -89,7 +136,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         runIO {
             session=db["session"]
             val route=if(db["route"]==Route.Internet.name) Route.Internet else Route.Private
-            s=s.copy(host=db["host"],route=route,turns=db.history(),profile=db["profile"],model=db["model"],
+            s=s.copy(host=db["host"],route=route,turns=db.history(),profile=db["profile"],model=db["model"],alerts=db["alerts"]=="true",
                 status="Offline",needsLogin=db["host"].isNotEmpty() && db["login"].isEmpty())
             if(db["pairing"]=="started"){
                 db["pairing"]=""
@@ -102,16 +149,26 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         active=on
         visible.value=on
         if(!s.preview && !s.login && s.host.isNotEmpty()){
-            if(on && !s.needsLogin) connect() else if(!on) disconnect()
+            if(on && !s.needsLogin && !(watching && s.ready)) connect()
+            else if(!on && !watching) disconnect()
         }
     }
     fun share(text:String)=runIO { s=s.copy(pendingDraft=text) }
     fun consumeShare()=runIO { s=s.copy(pendingDraft="") }
+    fun consumeInsert()=runIO { s=s.copy(draftInsert="") }
+    fun askShared()=runIO {
+        val shared=s.pendingDraft
+        s=s.copy(tab=Tab.Chat,draftInsert=if(shared.trimStart().startsWith("/")) "About this text\n$shared" else shared,pendingDraft="")
+    }
+    fun navigate(tab:Tab)=runIO {
+        s=s.copy(tab=tab,panel=null,detail=null,skillBody="",options=emptyList())
+        if(tab==Tab.Skills) skills()
+    }
 
     // A default route switch invalidates old pooled TCP connections. A new
     // ticket resumes the durable session through the same read-only checks.
     fun networkChanged()=runIO {
-        if(active && !s.preview && !s.login && !s.needsLogin && s.host.isNotBlank()){
+        if((active || watching) && !s.preview && !s.login && !s.needsLogin && s.host.isNotBlank()){
             network.client.connectionPool.evictAll()
             connect()
         }
@@ -188,6 +245,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         s=s.copy(login=false,status="Offline")
     }
     fun forget()=runIO {
+        stopWatch()
+        notes.reset()
         disconnect()
         signInJob?.cancel()
         signInJob=null
@@ -200,6 +259,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     fun check()=runIO { if(!s.preview) connect() }
     private fun disconnect(){
+        notes.interrupted()
         reconnect?.cancel()
         handshake?.cancel()
         polling?.cancel()
@@ -213,9 +273,10 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private fun offline(msg:String, retry:Boolean){
         disconnect()
         s=s.copy(error=msg,needsLogin=msg.startsWith("Sign in"),status=if(retry) "Reconnecting…" else "Offline")
-        if(active && retry && s.host.isNotEmpty()) reconnect=viewModelScope.launch(io){
+        if(!retry) stopWatch()
+        if((active || watching) && retry && s.host.isNotEmpty()) reconnect=viewModelScope.launch(io){
             delay(min(30000L,1500L shl min(retries++,5)))
-            if(active) check()
+            if(active || watching) check()
         }
     }
     private fun connect(){
@@ -276,7 +337,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 val profile=desc.getString("profile_id")
                 require(s.profile.isEmpty() || profile==s.profile)
                 db["profile"]=profile
-                s=s.copy(profile=profile)
+                s=s.copy(profile=profile,capabilities=caps)
                 val label=obj("name" to "hermes-pocket","kind" to "mobile")
                 val client=obj("server_requests" to false)
                 if("client-identity-v1" in caps) client.put("client",label)
@@ -349,12 +410,14 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             }
         }
         buffered.forEach { if(it.optLong("seq")>sequence) live(it) }
+        watch()
         rpc("commands.catalog",obj("session_id" to id)){ r ->
             val pairs=r?.optJSONArray("pairs")
             catalog=List(pairs?.length() ?: 0){ i ->
                 val pair=pairs!!.getJSONArray(i)
                 Item("/"+pair.getString(0).removePrefix("/"),pair.optString(1))
             }
+            s=s.copy(commands=catalog.size)
         }
     }
     private fun poll(turnId:String) {
@@ -385,8 +448,17 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         generation=maxOf(generation,e.optLong("execution_generation"),p.optLong("execution_generation"))
         revision=maxOf(revision,p.optLong("revision"))
         when(e.str("type")){
-            "approval.request","clarify.request" -> s=s.copy(challenge=p)
-            "approval.settled","clarify.settled" -> if(p.str("prompt_id")==s.challenge?.str("prompt_id")) s=s.copy(challenge=null)
+            "approval.request","clarify.request" -> {
+                val kind=e.str("type").substringBefore(".")
+                p.put("kind",kind)
+                if(!p.has("execution_generation")) p.put("execution_generation",generation)
+                s=s.copy(challenge=p)
+                watch()
+            }
+            "approval.settled","clarify.settled" -> if(p.str("prompt_id")==s.challenge?.str("prompt_id")) {
+                s=s.copy(challenge=null)
+                watch()
+            }
             "session.info" -> if(p.str("model").isNotEmpty()) s=s.copy(model=p.str("model"))
         }
         val t=s.last?.takeIf { it.busy } ?: return
@@ -408,6 +480,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         val list=if(previous?.id==t.id) s.turns.dropLast(1)+t else s.turns+t
         val success=t.phase==Phase.Done && previous?.busy==true
         s=s.copy(turns=list,success=success,activity=if(t.busy) s.activity else "",challenge=if(t.busy) s.challenge else null)
+        if(t.busy!=previous?.busy || t.review!=previous?.review) watch()
+        if(!t.busy && !active && !s.preview) viewModelScope.launch(io){if(!active && !s.busy) disconnect()}
         if(success) viewModelScope.launch(io){ delay(1750); if(s.last?.id==t.id) s=s.copy(success=false) }
     }
 
@@ -421,7 +495,10 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 "/skills" -> skills()
                 "/new" -> fresh()
                 "/connectors" -> connectors()
-                else -> s=s.copy(error="That command is available on the Pi. Pocket supports /model, /new, /skills and /connectors.")
+                "/vault" -> navigate(Tab.Vault)
+                "/setup" -> navigate(Tab.Setup)
+                "/compress" -> compress()
+                else -> command(text)
             }
             return@runIO
         }
@@ -478,6 +555,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(!s.ready || s.challenge!==prompt || prompt.str("kind")!="approval" ||
             choice !in listOf("once","deny") || choice !in prompt.strings("choices")) return@runIO
         s=s.copy(challenge=null)
+        watch()
         rpc("approval.respond",obj("session_id" to session,"prompt_id" to prompt.getString("prompt_id"),
             "execution_generation" to prompt.getLong("execution_generation"),"choice" to choice)){
             if(it==null) connect()
@@ -489,7 +567,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         completion?.cancel()
         val active=input.startsWith("/") && s.ready
         val local=listOf(Item("/model","Choose a provider and model"),Item("/new","Start a fresh context"),
-            Item("/skills","Browse your library"),Item("/connectors","See connected apps"))
+            Item("/skills","Browse your library"),Item("/connectors","See connected apps"),
+            Item("/vault","Open Obsidian"),Item("/setup","Manage Hermes"),Item("/compress","Summarize context"))
         val defaults=(local+catalog).distinctBy { it.title }.filter { it.title.startsWith(input,true) }.take(8)
         s=s.copy(options=if(active) defaults else emptyList())
         if(active && !s.preview) completion=viewModelScope.launch(io){
@@ -522,11 +601,11 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private fun show(title:String,items:List<Item>,empty:String){
         if(s.panel?.title==title) s=s.copy(panel=Panel(title,items,if(items.isEmpty()) empty else ""))
     }
-    fun models()=runIO {
-        val title="Models"
+    fun models(forProfile:Boolean=false)=runIO {
+        val title=if(forProfile)"Default model" else "Models"
         s=s.copy(panel=Panel(title,note="Loading providers…"))
         if(s.preview) show(title,listOf(Item("Sonnet","Example provider"),Item("Gemini Flash","Example provider")),"")
-        else if(s.ready) rpc("model.options",obj("session_id" to session)){ r ->
+        else if(s.ready) rpc("model.options",obj("session_id" to session,"include_unconfigured" to false)){ r ->
             val options=r?.rows("providers").orEmpty().filter { it.optBoolean("authenticated",true) }.flatMap { provider ->
                 provider.strings("models").filterNot { it in provider.strings("unavailable_models") }.map {
                     Item(it,provider.str("name"),provider.str("slug"))
@@ -537,6 +616,11 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     fun choose(item:Item)=runIO {
         if(s.busy || !s.ready) return@runIO
+        if(s.panel?.title=="Default model"){
+            s=s.copy(panel=Panel("Change profile default",listOf(item),
+                "Use ${item.title} via ${item.detail} for new sessions on this profile? This affects other clients. Your current chat keeps its model."))
+            return@runIO
+        }
         s=s.copy(panel=null)
         if(s.preview) { s=s.copy(model=item.title); return@runIO }
         rpc("session.mutate",obj("session_id" to session,"request_id" to newId(),"operation" to "model",
@@ -552,6 +636,22 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             }
         }
     }
+    fun applyDefault()=runIO {
+        if(!s.ready || s.busy || s.preview) return@runIO
+        val panel=s.panel ?: return@runIO
+        if(panel.title!="Change profile default" && panel.title!="Confirm model cost") return@runIO
+        val item=panel.items.single()
+        s=s.copy(panel=Panel("Default model",note="Applying…"))
+        val payload=obj("scope" to "main","model" to item.title,"provider" to item.value)
+        if(panel.title=="Confirm model cost") payload.put("confirm_expensive_model",true)
+        val r=runCatching {network.api("/api/model/set",assignment=payload)}.getOrNull()
+        s=s.copy(panel=when {
+            r?.optBoolean("confirm_required")==true -> Panel("Confirm model cost",listOf(item),
+                r.str("confirm_message").ifBlank {"This model can cost more. Continue?"})
+            r?.optBoolean("ok")==true -> Panel("Profile updated",note="New sessions will use ${item.title}.")
+            else -> Panel("Change unconfirmed",note="Verify the profile default in Hermes Webapp before trying again.")
+        })
+    }
     fun connectors()=runIO {
         val title="Connected apps"
         s=s.copy(panel=Panel(title,note="Checking managed connectors…"))
@@ -563,23 +663,106 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             },if(available) "No connected managed apps." else "Managed connectors are unavailable for this account.")
         }
     }
+    // The native socket uses the gateway's launch profile. Its profile_id can be
+    // an absolute directory, not the profile name expected by the HTTP API.
     fun skills()=runIO {
-        val title="Skills"
-        s=s.copy(panel=Panel(title,note="Reading your skill library…"))
-        if(s.preview) show(title,listOf(Item("obsidian","Find and edit Markdown notes"),Item("web-research","Collect and compare sources")),"")
-        else {
-            val result=runCatching { network.api("/api/skills?profile="+URLEncoder.encode(s.profile,"UTF-8")) }.getOrNull()
-            show(title,result?.rows("items").orEmpty().map { Item(it.str("name"),it.str("description")) },
-                if(result==null) "Couldn’t load the library." else "No skills found.")
+        s=s.copy(tab=Tab.Skills,skillStatus="Reading the library…",detail=null,skillBody="")
+        if(s.preview){
+            val samples=s.skills.ifEmpty { listOf(Skill("obsidian","Find and edit Markdown notes",true,"bundled"),
+                Skill("web-research","Collect and compare sources",true,"bundled")) }
+            s=s.copy(skills=samples,skillStatus="")
+            return@runIO
+        }
+        val result=runCatching { network.api("/api/skills") }.getOrNull()
+        val rows=result?.rows("items").orEmpty().map {
+            Skill(it.str("name"),it.str("description"),it.optBoolean("enabled",true),it.str("provenance"))
+        }.sortedBy { it.name.lowercase() }
+        s=s.copy(skills=rows,skillStatus=when{
+            result==null -> "Couldn’t load the library. Check your connection."
+            rows.isEmpty() -> "No skills found in this profile."
+            else -> ""
+        })
+    }
+    fun skill(item:Skill)=runIO {
+        s=s.copy(detail=item,skillBody="Opening…",skillStatus="")
+        val text=if(s.preview) item.summary else runCatching {
+            network.api("/api/skills/content?name="+URLEncoder.encode(item.name,"UTF-8")).getString("content")
+        }.getOrDefault("Couldn’t open this skill.")
+        s=s.copy(skillBody=text)
+    }
+    fun backToSkills()=runIO {s=s.copy(detail=null,skillBody="",skillStatus="")}
+    fun toggleSkill(item:Skill)=runIO {
+        if(!s.ready || s.busy || s.detail!=item) return@runIO
+        val target=!item.enabled
+        val ok=s.preview || runCatching {
+            val r=network.api("/api/skills/toggle",obj("name" to item.name,"enabled" to target))
+            r.optBoolean("ok") && r.str("name")==item.name && r.opt("enabled")==target
+        }.getOrDefault(false)
+        if(ok){
+            val next=item.copy(enabled=target)
+            s=s.copy(detail=next,skills=s.skills.map {if(it==item)next else it},skillStatus="Updated")
+        } else s=s.copy(skillStatus="Change unconfirmed. Refresh to check the Pi.")
+    }
+    fun readiness()=runIO {
+        if(!s.ready || s.preview) return@runIO
+        s=s.copy(setup="Checking your provider…")
+        rpc("setup.status"){status ->
+            if(status?.opt("provider_configured")==false) s=s.copy(setup="Configure a provider in Hermes on the Pi.")
+            else rpc("setup.runtime_check"){r ->
+                s=s.copy(setup=if(r?.optBoolean("ok")==true) "Runtime ready · "+r.str("provider").ifBlank { "configured provider" }
+                    else "Runtime check failed. Open Hermes Webapp or run hermes doctor on the Pi.")
+            }
         }
     }
-    fun skill(item:Item)=runIO {
-        val text=if(s.preview) item.detail else runCatching {
-            network.api("/api/skills/content?profile="+URLEncoder.encode(s.profile,"UTF-8")+"&name="+URLEncoder.encode(item.title,"UTF-8")).getString("content")
-        }.getOrDefault("Couldn’t open this skill.")
-        s=s.copy(panel=Panel("Skill · "+item.title,note=text))
+    fun clarify(prompt:JSONObject,text:String)=runIO {
+        if(!s.ready || s.challenge!==prompt || prompt.str("kind")!="clarify" || text.isBlank()) return@runIO
+        s=s.copy(challenge=null)
+        watch()
+        rpc("clarify.respond",obj("session_id" to session,"prompt_id" to prompt.getString("prompt_id"),
+            "execution_generation" to prompt.getLong("execution_generation"),"answer" to text)){
+            if(it==null) connect()
+        }
+    }
+    fun compress()=runIO {
+        if(s.ready && !s.busy) s=s.copy(panel=Panel("Compact context",note="Hermes will summarize older context. Your messages stay visible here. This can use model tokens."))
+    }
+    fun confirmCompress()=runIO {
+        if(!s.ready || s.busy || s.panel?.title!="Compact context") return@runIO
+        s=s.copy(panel=Panel("Compaction",note="Preparing a summary…"))
+        if(s.preview){s=s.copy(panel=Panel("Compaction",note="Preview only. No changes made."));return@runIO}
+        rpc("session.mutate",obj("session_id" to session,"operation" to "compress","payload" to obj(),
+            "request_id" to newId(),"expected_revision" to revision,"expected_generation" to generation)){r ->
+            if(r!=null){
+                revision=r.optLong("revision",revision)
+                generation=r.optLong("execution_generation",generation)
+            }
+            val message=when(r?.str("status")){
+                "noop" -> "No compaction needed."
+                null,"confirmation_required" -> "Compaction unconfirmed. Check the session on your Pi."
+                else -> "Hermes returned "+r.str("status").ifBlank {"a response"}+". Local history kept."
+            }
+            if(s.panel?.title=="Compaction") s=s.copy(panel=Panel("Compaction",note=message))
+        }
+    }
+    private fun command(text:String) {
+        if(s.preview){ s=s.copy(error="Connect to use this command.");return }
+        val name=text.substringBefore(" ").drop(1)
+        if(name.isBlank()) return
+        s=s.copy(panel=Panel("Command",note="Running /$name…"))
+        rpc("command.dispatch",obj("session_id" to session,"name" to name,"arg" to text.substringAfter(" ",""))){r ->
+            if(s.panel?.title!="Command") return@rpc
+            val info=r?.str("output").orEmpty().ifBlank { r?.str("notice").orEmpty() }
+            val insert=when(r?.str("type")){
+                "alias" -> r.str("target")
+                "send","prefill","skill" -> r.str("message")
+                else -> ""
+            }
+            if(insert.isNotBlank()) s=s.copy(panel=null,draftInsert=insert)
+            else s=s.copy(panel=Panel("Command",note=info.ifBlank {"Open this command in Hermes Webapp for more options."}))
+        }
     }
     fun preview()=runIO {
+        notes.preview=s.host.isEmpty()
         if(s.host.isNotEmpty() || s.login) return@runIO
         session="preview"
         s=Screen(preview=true,ready=true,status="Offline preview",model="Sonnet",pendingDraft=s.pendingDraft,
@@ -603,6 +786,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
     }
     override fun onCleared(){
+        stopWatch()
         listener?.close()
         socket?.cancel()
         db.close()

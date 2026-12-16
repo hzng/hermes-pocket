@@ -1,0 +1,4 @@
+name: pocketnotes
+version: 1.0.0
+description: Read and edit Markdown notes in one owner-selected Obsidian vault from Hermes Pocket.
+kind: standalone

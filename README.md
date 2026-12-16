@@ -3,23 +3,32 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.3/HermesPocket-v0.2.3-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.3" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.3.0/HermesPocket-v0.3.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.3.0" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.3/HermesPocket-v0.2.3-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.3">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.3.0/HermesPocket-v0.3.0-debug.apk">Download APK</a></strong> · Android 8+ · 10 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.3.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
-  <img src="docs/welcome.png" alt="Choose Internet or Private to reach your Hermes gateway" width="30%">
-  <img src="docs/chat.png" alt="Chat with links, a collapsed tool trace and the message composer" width="30%">
-  <img src="docs/sources.png" alt="Expanded tool activity and source destinations" width="30%">
+  <img src="docs/chat.png" alt="One chat with collapsed tool activity and linked text" width="23%">
+  <img src="docs/skills.png" alt="Search the skills on your Pi" width="23%">
+  <img src="docs/editor.png" alt="Edit a Markdown note in the selected vault" width="23%">
+  <img src="docs/setup.png" alt="Model and context settings in offline preview" width="23%">
 </p>
 
-## Upgrading with a stuck text message
+## What you can do
 
-Install v0.2.3 over the previous version. Keep the saved chat and login. Earlier builds included an empty attachment list on text messages, which [Hermes v1.0.3 rejects before accepting the request](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_ingress_media.py#L152-L163). New text messages omit that field.
+- **Chat** keeps one visible conversation through model changes, compaction and fresh contexts. Stream replies, expand tool details, follow links and type `/` for suggestions. A dropped connection triggers delivery checks before any retry.
+- **Skills** lets you search your library, inspect instructions and confirm changes to enabled skills.
+- **Vault** lets you browse, create and edit Obsidian notes with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable this tab.
+- **Setup** shows version and profile, checks the provider and runtime, separates available models from connected apps, and lets you set the profile default with confirmation.
+- **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Approval alerts** watch active requests for up to 30 minutes while the app stays alive and connected.
+
+[Phone guide and upstream API map](docs/phone-guide.md) · [Recover access](docs/phone-guide.md#recover-access)
+
+0.2.3 over the previous version. Keep the saved chat and login. Earlier builds included an empty attachment list on text messages, which [Hermes v1.0.3 rejects before accepting the request](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_ingress_media.py#L152-L163). New text messages omit that field.
 
 Once connected, tap **Check again** if needed. Pocket reads pending work, replay and transcript data. When an old unconfirmed send has no matching receipt and the session is idle with a complete transcript page, **Review send** offers two choices.
 
@@ -30,17 +39,10 @@ This recovery option is limited to older messages. Fresh ambiguous sends and unk
 
 ## Try the app
 
-Download the APK on a trusted Android device, open it and choose **Install**. Launch Hermes Pocket and tap **Try offline preview** to explore a sample chat without signing in. Send a message for a scripted reply, tap a tool row or expand the sources. Leave preview through Settings.
+Download the APK on a trusted Android device, open it and choose **Install**. Launch Hermes Pocket and tap **Try offline preview** to explore a sample chat without signing in. Send a message for a scripted reply, tap a tool row or expand the sources. Leave preview through Setup.
 
 > [!IMPORTANT]
 > This is an unofficial, debug-signed preview for testing. The automated Android tests use a simulated gateway. Live Raspberry Pi compatibility still needs verification. Use a test profile before connecting sensitive tools or data.
-
-## What you can do
-
-- Keep one mobile chat across fresh model contexts, with history stored on your phone.
-- Stream replies, stop a request and reconnect when Android switches networks. Pocket checks pending requests before sending anything again.
-- Type `/` for command suggestions, switch models, browse skills and review managed apps.
-- Share text from Android into a draft. You choose when to send it.
 
 ## Connect to your Pi
 
@@ -51,7 +53,7 @@ Download the APK on a trusted Android device, open it and choose **Install**. La
 
 1. With Wi-Fi off, open the Pi’s HTTPS address in your Android browser. Verify that it requires the expected login. The Webapp must run at the root of the hostname with a certificate Android trusts.
 2. Choose the matching mode, enter the same address in Pocket and tap **Connect to Hermes**. Enter credentials only on your own Hermes sign-in page. Complete the browser step within three minutes. When the browser asks you to return, switch back using Android Recent apps within 90 seconds. Keep Pocket open until **Connected** appears under Hermes. If the code expires or Android closes Pocket, start a fresh sign-in from Pocket.
-3. Check the connected host, returned version and profile in Settings. Only use a trusted personal Pi. A Webapp login can exercise operator privileges. No provider keys or full configuration are requested. The native tokens use AES-GCM with an Android Keystore key. The history itself resides in app-private SQLite without additional encryption. Backup is disabled. Clearing app storage or forgetting the device loses this phone’s timeline. Forgetting does not revoke the server session or stop active tools.
+3. Check the connected host, returned version and profile in Setup. Only use a trusted personal Pi. A Webapp login can exercise operator privileges. No provider keys or full configuration are requested. The native tokens use AES-GCM with an Android Keystore key. The history itself resides in app-private SQLite without additional encryption. Backup is disabled. Clearing app storage or forgetting the device loses this phone’s timeline. Forgetting does not revoke the server session or stop active tools.
 4. The app creates a dedicated GUI session with a stable request ID. No session picker, lookup by title or messaging adapter is used. **Fresh context** opens another session and leaves earlier bubbles available on this device. Avoid other writers in this session. Pocket displays exchanges started here, not every outside edit of the server transcript.
 
 ## Protocol and failure behavior
@@ -62,8 +64,9 @@ The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-ag
 - [Owner RPCs](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_controls.py) include runtime.describe, client.capabilities, session.create, session.events.since, session.resume, prompt.submit and prompt.receipt. Stop uses prompt.cancel scoped to the admission. The Pi handles interruption of a started turn and cancellation of a queued turn.
 - A pre-send SQLite commit records the frozen text, mobile session, submission ID and replay checkpoint. Account, HTTPS origin and profile remain pinned. Acknowledgements supply a separate admission ID. The app checks matching pending input IDs, replayed persisted turn IDs, receipts and stored user metadata. It never matches on question text. Local history survives compaction. A replay gap can lose interim deltas or tool labels.
 - **Acceptance unconfirmed** keeps the original row. **Check again** reads the owner without another submit. An unknown outcome or inconclusive read blocks further sends except for the explicit upgrade recovery described above. Review the mobile session on the Pi before resolving it. There is no automatic retry or claim of exactly-once execution when the host itself fails.
-- Slash suggestions use commands.catalog and complete.slash. Executable shortcuts in this build are /model, /skills, /new and /connectors. Model selection uses model.options and session.mutate. Managed apps use connectors.list separately. Skills use read-only /api/skills and /api/skills/content. Additional commands, guarded model changes, edits, and clarification prompts may still require the Webapp. Basic foreground approval events support Allow once or Deny. Test on your gateway before relying on them.
-- Android Share accepts text into the draft. Nothing is submitted until Send. Vault editing, Save to Obsidian, remote setup and disconnected push notifications remain future milestones. No broad Pi filesystem endpoint is exposed by this client.
+- Slash suggestions use `commands.catalog` and `complete.slash`. Shortcuts include `/model`, `/skills`, `/new`, `/compress`, `/setup`, `/vault` and `/connectors`. Other supported commands use `command.dispatch`. Interactive workflows can require the Webapp.
+- Model choices come from `model.options`. Session changes use `session.mutate`. Connected apps use `connectors.list`. Approval and clarification replies use `approval.respond` and `clarify.respond`. See the [upstream files and API methods](docs/phone-guide.md#upstream-implementation-map).
+- Pocket Notes adds one vault-scoped RPC to the existing authenticated connection. The [plugin source](pi/pocketnotes/__init__.py) and [installer](pi/install.py) are included. Other Pocket features work without it.
 
 ## Build and verify
 
@@ -74,9 +77,11 @@ Open this directory in Android Studio with JDK 21 and Android SDK 36. From Power
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-The second command uses connected Android test devices. The instrumentation suite uses a local TLS test gateway, fake credentials and separate test databases. It exercises missing acknowledgements, replay gaps, a fresh client reading persistent state, a simulated route change during a tool call, login provider selection and PKCE. The TLS test certificate is confined to instrumentation. The downloadable APK uses normal Android trust.
+The second command uses connected Android test devices. The instrumentation suite uses a local TLS test gateway, fake credentials and separate test databases. It exercises missing acknowledgements, replay gaps, a fresh client reading persistent state, a simulated route change during a tool call, login provider selection and PKCE. It also checks workspace features and a generic approval alert when notification permission is granted. The TLS test certificate is confined to instrumentation. The downloadable APK uses normal Android trust.
 
 For live acceptance, use a harmless read-only tool on the dedicated session. Lock during the call, reopen and compare one phone bubble against one Pi admission and one invocation. Repeat across Wi-Fi and cellular with your chosen route, after Android process death, and with the network interrupted just after Send. If the outcome cannot be proved, expect **Check again** and no automatic resubmission. Confirm that WhatsApp received no input. Also check Stop, another model and Fresh context. Real credentials and a real Pi are outside the automated suite.
+
+Test the optional plugin on Linux with `python3 -B -m unittest discover -s pi`. Build an installer with `python3 pi/build.py pocketnotes.pyz`.
 
 ## Interface and motion
 

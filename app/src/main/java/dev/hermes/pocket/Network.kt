@@ -70,12 +70,17 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
         if(body.startsWith("[")) obj("items" to org.json.JSONArray(body)) else JSONObject(body)
     }
     fun health()=execute(Request.Builder().url(db["host"]+"/api/health"))
-    fun api(path:String):JSONObject {
+    fun api(path:String,put:JSONObject?=null,assignment:JSONObject?=null):JSONObject {
         val host=db["host"]
         val token=db.login()
         fun request(t:JSONObject):JSONObject {
             val req=Request.Builder().url(host+path).header("Authorization","Bearer "+t.getString("access_token"))
             if(path=="/api/auth/ws-ticket") req.post(ByteArray(0).toRequestBody())
+            if(put!=null) req.put(put.toString().toRequestBody("application/json".toMediaType()))
+            if(assignment!=null){
+                require(path=="/api/model/set")
+                req.post(assignment.toString().toRequestBody("application/json".toMediaType()))
+            }
             return execute(req)
         }
         return try { request(token) } catch(e:Status) {
