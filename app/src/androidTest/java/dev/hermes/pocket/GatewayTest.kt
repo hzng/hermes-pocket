@@ -40,6 +40,9 @@ class GatewayTest {
     @Test fun healthRefusalNamesStage()=scenario(false,refusal="/api/health")
     @Test fun chatTicketRefusalNamesStage()=scenario(false,refusal="/api/auth/ws-ticket")
     @Test fun upgradeRefusalNamesStage()=scenario(false,refusal="/api/ws")
+    @Test fun explicitInvalidParamsIsNotAnAmbiguousSend()=scenario(false,refusal="prompt.submit")
+    @Test fun oldInvalidSendCanBeSetAsideWithoutSubmitting()=scenario(false,legacyRetry=false)
+    @Test fun oldInvalidSendReusesOriginalRequestOnlyWhenAsked()=scenario(false,legacyRetry=true)
     private enum class Login { Return, Cancel, Expired }
 
     private fun loginThrough(route:Route,provider:String)=runBlocking<Unit>{
@@ -96,7 +99,8 @@ class GatewayTest {
         }
     }
 
-    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,refusal:String?=null) = runBlocking {
+    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
+                         refusal:String?=null,legacyRetry:Boolean?=null) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -118,7 +122,7 @@ class GatewayTest {
         var submission=""
         val ref=obj("session_id" to sid)
         fun receipt()=obj("ref" to ref,"admission_id" to "owner-id","status" to "started","execution_generation" to 1)
-        fun snapshot()=obj("session_id" to sid,"replay_epoch" to "one","last_sequence" to toolCount.get(),
+        fun snapshot()=obj("session_id" to sid,"running" to false,"pending" to JSONArray(),"replay_epoch" to "one","last_sequence" to toolCount.get(),
             "execution_generation" to 1,"revision" to 1,"info" to obj("model" to "test-model"))
         fun tool()=obj("type" to "tool.start","seq" to 1,"session_id" to sid,"admission_id" to "owner-id",
             "replay_epoch" to "one","payload" to obj("tool_name" to "read_file"))
@@ -168,7 +172,20 @@ class GatewayTest {
                                         if(params.str("session_id")!=sid) return
                                         submitCount.incrementAndGet()
                                         submission=params.getString("submission_id")
+                                        // v1.0.3 gateway/session_ingress_media.py::admit_attachments
+                                        if(params.has("attachments") || refusal=="prompt.submit"){
+                                            val fault=obj("code" to 4001,"message" to "invalid_params",
+                                                "data" to obj("reason" to "invalid_params"))
+                                            webSocket.send(obj("jsonrpc" to "2.0","id" to frame.getString("id"),"error" to fault).toString())
+                                            return
+                                        }
                                         toolCount.incrementAndGet()
+                                        if(legacyRetry==true){
+                                            webSocket.send(obj("jsonrpc" to "2.0","id" to frame.getString("id"),"result" to receipt()).toString())
+                                            event(webSocket,obj("session_id" to sid,"seq" to 1,"replay_epoch" to "one",
+                                                "admission_id" to "owner-id","type" to "message.complete","payload" to obj("text" to "Confirmed")))
+                                            return
+                                        }
                                         event(webSocket,tool())
                                         if(drop){webSocket.close(1001,"lost acknowledgement");return}
                                         receipt()
@@ -176,6 +193,7 @@ class GatewayTest {
                                     "session.events.since" -> obj("replay_epoch" to "one","snapshot_required" to (!drop || ambiguous),
                                         "events" to JSONArray().put(tool()))
                                     "session.resume" -> if(drop && !ambiguous) snapshot().put("pending",JSONArray().put(receipt().put("input_id",submission))) else snapshot()
+                                    "session.transcript" -> obj("session_id" to sid,"rows" to JSONArray(),"next_cursor" to JSONObject.NULL)
                                     "prompt.receipt" -> {
                                         if(params.str("admission_id")!="owner-id" || !params.optBoolean("include_result")) return
                                         checked.incrementAndGet()
@@ -197,10 +215,46 @@ class GatewayTest {
         try {
             if(login==null) db.seal(server.url("/").toString().removeSuffix("/"),obj("user_id" to "test","access_token" to "fake"))
             val browser=CompletableDeferred<HttpUrl>()
+            if(legacyRetry!=null){
+                db["session"]=sid
+                val raw=JSONObject(Turn(sid,"My original question",id="original-id",phase=Phase.Unconfirmed,epoch="one").encode())
+                raw.remove("legacyEmptyAttachments")
+                db.writableDatabase.execSQL("INSERT INTO turns VALUES(?,?)",arrayOf("original-id",raw.toString()))
+            }
             val first=Pocket(app,db,Network(db,client)){ browser.complete(it.toHttpUrl()) }
             first.foreground(true)
             suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
                 withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            if(legacyRetry!=null){
+                waitFor(first){it.ready && it.reviewId=="original-id"}
+                first.check()
+                waitFor(first){it.ready && it.reviewId=="original-id" && tickets.get()>=2}
+                assertEquals(0,submitCount.get())
+                first.reviewLegacy("original-id",legacyRetry)
+                first.reviewLegacy("original-id",legacyRetry)
+                val terminal=waitFor(first){!it.busy}
+                val row=terminal.turns.single()
+                assertEquals("original-id",row.id)
+                assertEquals(if(legacyRetry) Phase.Done else Phase.SetAside,row.phase)
+                assertEquals(if(legacyRetry) "original-id" else "",submission)
+                assertEquals(if(legacyRetry) 1 else 0,submitCount.get())
+                assertEquals(submitCount.get(),toolCount.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
+            if(refusal=="prompt.submit"){
+                waitFor(first){it.ready}
+                first.send("Send a text")
+                val rejected=waitFor(first){it.last?.phase==Phase.Failed}
+                assertTrue(rejected.ready && !rejected.busy)
+                assertTrue(rejected.last!!.answer.contains("4001"))
+                assertEquals(1,submitCount.get())
+                assertEquals(0,toolCount.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             if(refusal!=null){
                 val error=waitFor(first){it.error.isNotEmpty()}
                 val stage=when(refusal){
@@ -275,6 +329,7 @@ class GatewayTest {
                 assertEquals(1,submitCount.get())
                 assertEquals(1,second.ui.value.turns.size)
                 assertEquals(0,checked.get())
+                assertEquals("",second.ui.value.reviewId)
             } else {
             val result=waitFor(second){it.last?.phase==Phase.Done}
             assertEquals("One result",result.turns.single().answer)

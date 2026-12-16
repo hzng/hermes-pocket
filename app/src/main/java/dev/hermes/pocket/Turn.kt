@@ -16,30 +16,46 @@ fun JSONObject.strings(k: String): List<String> {
     return (0 until a.length()).mapNotNull { a.opt(it) as? String }
 }
 
-enum class Phase { Sending, Checking, Working, Unconfirmed, Unknown, Done, Failed }
+enum class Phase { Sending, Checking, Working, Unconfirmed, Unknown, Done, Failed, SetAside }
 data class Turn(
     val session:String, val question:String, val id:String=newId(),
     val admission:String="", val phase:Phase=Phase.Sending,
     val answer:String="", val tools:List<String> = emptyList(),
     val generation:Long = -1, val epoch:String="", val cursor:Long=0,
-    val at:Long=System.currentTimeMillis()
+    val at:Long=System.currentTimeMillis(), val legacyEmptyAttachments:Boolean=false
 ) {
-    val busy get() = phase != Phase.Done && phase != Phase.Failed
+    val busy get() = phase != Phase.Done && phase != Phase.Failed && phase != Phase.SetAside
     val review get() = phase == Phase.Unconfirmed || phase == Phase.Unknown
+    val legacyCandidate get()=legacyEmptyAttachments && phase==Phase.Unconfirmed && admission.isBlank() &&
+        generation<0 && answer.isBlank() && tools.isEmpty()
     fun encode() = obj("session" to session,"question" to question,"id" to id,"admission" to admission,
         "phase" to phase.name,"answer" to answer,"tools" to JSONArray(tools),"generation" to generation,
-        "epoch" to epoch,"cursor" to cursor,"at" to at).toString()
+        "epoch" to epoch,"cursor" to cursor,"at" to at,"legacyEmptyAttachments" to legacyEmptyAttachments).toString()
     companion object {
         fun decode(raw:String) = with(JSONObject(raw)) {
             Turn(getString("session"),getString("question"),getString("id"),str("admission"),
                 Phase.valueOf(getString("phase")),str("answer"),strings("tools"),
-                getLong("generation"),str("epoch"),getLong("cursor"),getLong("at"))
+                getLong("generation"),str("epoch"),getLong("cursor"),getLong("at"),
+                optBoolean("legacyEmptyAttachments",true))
         }
     }
-    // Only the initial send path constructs a submit frame. Recovery is read-only.
+    // v1.0.3 gateway/session_ingress_media.py rejects an explicitly empty attachments list.
     fun submission(): JSONObject {
         check(phase==Phase.Sending && admission.isEmpty())
-        return obj("session_id" to session,"submission_id" to id,"text" to question,"attachments" to JSONArray())
+        return obj("session_id" to session,"submission_id" to id,"text" to question)
+    }
+    fun rejected(error:JSONObject):Turn? {
+        val reason=error.optJSONObject("data")?.str("reason").orEmpty().ifBlank { error.str("message") }
+        val code=error.optInt("code")
+        // Only explicit pre-admission refusals are final. A transport error,
+        // storage failure or conflict can still hide a recorded admission.
+        val message=when {
+            code==-32602 || code==4001 && reason=="invalid_params" -> "Hermes rejected the message format."
+            code==-32601 -> "This gateway does not support prompt.submit."
+            code==4001 && reason=="permission_denied" -> "Hermes denied permission to send in this session."
+            else -> return null
+        }
+        return copy(phase=Phase.Failed,answer="$message (RPC $code)")
     }
     fun receiptQuery(): JSONObject? = if(admission.isEmpty() || !busy) null else
         obj("session_id" to session,"admission_id" to admission,"include_result" to true)
@@ -107,8 +123,10 @@ data class Turn(
         }
         if(index>=0) {
             val last=messages.drop(index+1).takeWhile { it.str("role")!="user" }.lastOrNull { it.str("role")=="assistant" }
-            if(last!=null && last.str("content").isNotBlank() && (last.optJSONArray("tool_calls")?.length() ?: 0) == 0)
-                return t.copy(phase=Phase.Done,answer=last.str("content"))
+            val text=last?.let { it.str("text").ifBlank { it.str("content") } }.orEmpty()
+            if(last!=null && text.isNotBlank() && !last.optBoolean("truncated") && (last.optJSONArray("tool_calls")?.length() ?: 0) == 0)
+                return t.copy(phase=Phase.Done,answer=text)
+            return t.copy(legacyEmptyAttachments=false)
         }
         return t
     }

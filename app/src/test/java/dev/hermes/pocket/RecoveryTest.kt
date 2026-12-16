@@ -9,6 +9,31 @@ class RecoveryTest {
     private val receipt=obj("ref" to obj("session_id" to sent.session),"status" to "started",
         "execution_generation" to 3,"admission_id" to "server")
     private val snapshot=obj("session_id" to sent.session)
+    @Test fun textOnlyOmitsAttachments(){
+        val fields=sent.submission()
+        assertEquals(setOf("session_id","submission_id","text"),fields.keys().asSequence().toSet())
+        assertFalse(fields.has("attachments"))
+    }
+    @Test fun legacyFlagSurvivesReadOnlyChecks(){
+        val old=Turn.decode(org.json.JSONObject(sent.encode()).apply { remove("legacyEmptyAttachments") }.toString())
+        val checked=old.reconcile(snapshot,emptyList())
+        assertTrue(Turn.decode(checked.encode()).legacyCandidate)
+        assertFalse(Turn.decode(sent.encode()).reconcile(snapshot,emptyList()).legacyCandidate)
+        assertFalse(checked.copy(admission="server").legacyCandidate)
+        assertFalse(checked.copy(phase=Phase.Unknown).legacyCandidate)
+    }
+    @Test fun distinguishesRefusalFromMissingAck(){
+        val failure=sent.rejected(obj("code" to 4001,"data" to obj("reason" to "invalid_params")))!!
+        assertFalse(failure.busy)
+        assertEquals(Phase.Failed,failure.phase)
+        assertNull(sent.rejected(obj("code" to 5001,"message" to "storage_unavailable")))
+        assertNull(sent.rejected(obj("code" to 4001,"message" to "admission_conflict")))
+    }
+    @Test fun transcriptUsesProjectedText(){
+        val rows=JSONArray().put(obj("role" to "user","display_metadata" to obj("submission_id" to sent.id)))
+            .put(obj("role" to "assistant","text" to "Back from the Pi"))
+        assertEquals("Back from the Pi",sent.reconcile(snapshot.put("messages",rows),emptyList()).answer)
+    }
     private fun complete()=obj("session_id" to sent.session,"admission_id" to "server","type" to "message.complete",
         "seq" to 5,"payload" to obj("persisted_turn" to obj("submission_id" to sent.id),"text" to "Kyoto"))
     @Test fun lostAckAndProcessDeath(){

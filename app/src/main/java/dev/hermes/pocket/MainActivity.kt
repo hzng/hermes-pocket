@@ -233,7 +233,8 @@ class MainActivity:ComponentActivity() {
             Text("Type / to explore commands",Modifier.padding(top=8.dp),color=Muted)
         } else LazyColumn(Modifier.weight(1f),state=scroll,contentPadding=PaddingValues(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(30.dp)){
             itemsIndexed(s.turns,key={_,t-> t.id}) { i,t ->
-                Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready){vm.check()}
+                Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready,{vm.check()},
+                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)})
             }
         }
         val challenge=s.challenge
@@ -274,7 +275,9 @@ class MainActivity:ComponentActivity() {
     s.panel?.let { Library(it,vm) }
 }
 
-@Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit){
+@Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,
+    canReview:Boolean,review:(Boolean)->Unit){
+    var reviewing by remember(t.id,canReview){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth()){
         if(previous==null || previous.session!=t.session || previous.at/86400000!=t.at/86400000){
             Text(if(previous!=null && previous.session!=t.session) "Fresh context" else
@@ -290,9 +293,18 @@ class MainActivity:ComponentActivity() {
         if(t.answer.isNotEmpty()) RichReply(t)
         if(t.review){
             Text(if(t.phase==Phase.Unknown)"Hermes lost the outcome. Check the Pi before continuing." else "Acceptance unconfirmed",color=Warning)
-            TextButton(recheck,enabled=ready){ Text("Check again") }
+            Row {
+                TextButton(recheck,enabled=ready){ Text("Check again") }
+                if(canReview) TextButton({reviewing=true},enabled=ready){ Text("Review send",color=Lime) }
+            }
         }
     }
+    if(reviewing && canReview && ready) AlertDialog(
+        onDismissRequest={reviewing=false},
+        title={Text("Review earlier send")},
+        text={Text("An older Pocket version sent an invalid attachment list. Pocket found no matching receipt. Check the Pi before retrying an action that could run twice. Retry uses the original request ID. Set aside keeps this message and unlocks the chat without sending it.")},
+        confirmButton={TextButton({reviewing=false;review(true)}){Text("Retry send")}},
+        dismissButton={TextButton({reviewing=false;review(false)}){Text("Set aside")}})
 }
 
 @Composable private fun Approval(q:org.json.JSONObject,vm:Pocket){

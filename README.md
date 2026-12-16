@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.2/HermesPocket-v0.2.2-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.2" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.3/HermesPocket-v0.2.3-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.3" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.2/HermesPocket-v0.2.2-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.2">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.3/HermesPocket-v0.2.3-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.3">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
 </p>
 
 <p align="center">
@@ -16,6 +16,17 @@
   <img src="docs/chat.png" alt="Chat with links, a collapsed tool trace and the message composer" width="30%">
   <img src="docs/sources.png" alt="Expanded tool activity and source destinations" width="30%">
 </p>
+
+## Upgrading with a stuck text message
+
+Install v0.2.3 over the previous version. Keep the saved chat and login. Earlier builds included an empty attachment list on text messages, which [Hermes v1.0.3 rejects before accepting the request](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_ingress_media.py#L152-L163). New text messages omit that field.
+
+Once connected, tap **Check again** if needed. Pocket reads pending work, replay and transcript data. When an old unconfirmed send has no matching receipt and the session is idle with a complete transcript page, **Review send** offers two choices.
+
+- **Set aside** keeps the row and unlocks chat without sending or cancelling anything.
+- **Retry send** resubmits the same text with the same request ID. Check the Pi first for anything that could have side effects. There is no automatic resend.
+
+This recovery option is limited to older messages. Fresh ambiguous sends and unknown outcomes stay protected against retries.
 
 ## Try the app
 
@@ -50,7 +61,7 @@ The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-ag
 - [Native authentication](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/routes.py) uses the browser, S256 PKCE, a state-checked 127.0.0.1 callback, token exchange and refresh after HTTP 401. Each connection checks the public /api/health endpoint, then requests a one-time ticket with POST /api/auth/ws-ticket, as in [Hermes Desktop](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/apps/desktop/electron/oauth-rest-request.ts). Pocket sends the ticket in the /api/ws subprotocol and verifies the saved profile before resuming the chat.
 - [Owner RPCs](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_controls.py) include runtime.describe, client.capabilities, session.create, session.events.since, session.resume, prompt.submit and prompt.receipt. Stop uses prompt.cancel scoped to the admission. The Pi handles interruption of a started turn and cancellation of a queued turn.
 - A pre-send SQLite commit records the frozen text, mobile session, submission ID and replay checkpoint. Account, HTTPS origin and profile remain pinned. Acknowledgements supply a separate admission ID. The app checks matching pending input IDs, replayed persisted turn IDs, receipts and stored user metadata. It never matches on question text. Local history survives compaction. A replay gap can lose interim deltas or tool labels.
-- **Acceptance unconfirmed** keeps the original row. **Check again** reads the owner without another submit. An unknown outcome or inconclusive read blocks further sends. Review the mobile session on the Pi before resolving it. There is no automatic retry or claim of exactly-once execution when the host itself fails.
+- **Acceptance unconfirmed** keeps the original row. **Check again** reads the owner without another submit. An unknown outcome or inconclusive read blocks further sends except for the explicit upgrade recovery described above. Review the mobile session on the Pi before resolving it. There is no automatic retry or claim of exactly-once execution when the host itself fails.
 - Slash suggestions use commands.catalog and complete.slash. Executable shortcuts in this build are /model, /skills, /new and /connectors. Model selection uses model.options and session.mutate. Managed apps use connectors.list separately. Skills use read-only /api/skills and /api/skills/content. Additional commands, guarded model changes, edits, and clarification prompts may still require the Webapp. Basic foreground approval events support Allow once or Deny. Test on your gateway before relying on them.
 - Android Share accepts text into the draft. Nothing is submitted until Send. Vault editing, Save to Obsidian, remote setup and disconnected push notifications remain future milestones. No broad Pi filesystem endpoint is exposed by this client.
 

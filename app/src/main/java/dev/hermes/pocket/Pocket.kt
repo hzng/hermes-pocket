@@ -21,7 +21,7 @@ data class Screen(
     val status:String="Starting…", val version:String="", val profile:String="", val model:String="",
     val turns:List<Turn> = emptyList(), val activity:String="", val success:Boolean=false,
     val options:List<Item> = emptyList(), val panel:Panel?=null, val challenge:JSONObject?=null,
-    val error:String="", val needsLogin:Boolean=false, val pendingDraft:String=""
+    val error:String="", val needsLogin:Boolean=false, val pendingDraft:String="", val reviewId:String=""
 ) {
     val last get() = turns.lastOrNull()
     val busy get() = last?.busy==true
@@ -208,7 +208,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         socket=null
         callbacks.clear()
         early.clear()
-        s=s.copy(ready=false,challenge=null,status="Offline",activity="",options=emptyList())
+        s=s.copy(ready=false,challenge=null,status="Offline",activity="",options=emptyList(),reviewId="")
     }
     private fun offline(msg:String, retry:Boolean){
         disconnect()
@@ -243,9 +243,13 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             if(!s.ready) offline("Hermes didn’t finish connecting.",true)
         }
     }
-    private fun rpc(method:String, params:JSONObject=obj(), reply:(JSONObject?)->Unit){
+    private fun rpc(method:String, params:JSONObject=obj(), onError:((JSONObject)->Unit)?=null, reply:(JSONObject?)->Unit){
         val id=newId()
-        callbacks[id]=reply
+        callbacks[id]={ frame ->
+            val error=frame?.optJSONObject("error")
+            if(error!=null && onError!=null) onError(error)
+            else reply(frame?.optJSONObject("result"))
+        }
         if(socket?.send(obj("jsonrpc" to "2.0","method" to method,"params" to params,"id" to id).toString())!=true){
             offline("Connection lost.",true)
             return
@@ -257,7 +261,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     private fun receive(frame:JSONObject){
         if(frame.str("method")!="event"){
-            callbacks.remove(frame.str("id"))?.invoke(frame.optJSONObject("result"))
+            callbacks.remove(frame.str("id"))?.invoke(frame)
             return
         }
         val e=frame.getJSONObject("params")
@@ -329,8 +333,17 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             else if(recovered.phase==Phase.Unconfirmed && !snapshot.optBoolean("running")) {
                 rpc("session.transcript",obj("session_id" to session,"order" to "latest","limit" to 120)) { page ->
                     val current=s.last
-                    if(page!=null && current?.id==recovered.id && current.phase==Phase.Unconfirmed){
-                        update(current.reconcile(obj("session_id" to session,"messages" to page.optJSONArray("rows")),emptyList()))
+                    if(page!=null && page.str("session_id")==session && page.optJSONArray("rows")!=null &&
+                        current?.id==recovered.id && current.phase==Phase.Unconfirmed){
+                        val checked=current.reconcile(obj("session_id" to session,"messages" to page.optJSONArray("rows")),emptyList())
+                        update(checked)
+                        // v0.2.2 and older included attachments:[] in every text submit.
+                        // Never grant a retry for new ambiguous sends, a partial history,
+                        // outstanding work, or a recovered submission.
+                        if(checked.legacyCandidate && snapshot.opt("running")==false &&
+                            snapshot.optJSONArray("pending")?.length()==0 && page.isNull("next_cursor") &&
+                            page.rows("rows").none { it.optBoolean("truncated") } && s.challenge==null)
+                            s=s.copy(reviewId=checked.id)
                     }
                 }
             }
@@ -415,7 +428,32 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         val turn=Turn(session,text,epoch=epoch,cursor=sequence)
         update(turn)
         if(s.preview){ simulate(turn); return@runIO }
-        rpc("prompt.submit",turn.submission()){ receipt ->
+        submit(turn)
+    }
+    fun reviewLegacy(id:String,retry:Boolean)=runIO {
+        val t=s.last ?: return@runIO
+        if(!s.ready || s.preview || s.reviewId!=id || t.id!=id || t.session!=session ||
+            !t.legacyCandidate || s.challenge!=null) return@runIO
+        s=s.copy(reviewId="",error="")
+        if(!retry) {
+            update(t.copy(phase=Phase.SetAside,answer="Set aside on this phone. Delivery was never confirmed."))
+            return@runIO
+        }
+        // Explicit user action only. Keep the same session and deduplication key.
+        val corrected=t.copy(phase=Phase.Sending,epoch=epoch,cursor=sequence,at=System.currentTimeMillis(),
+            legacyEmptyAttachments=false)
+        update(corrected)
+        submit(corrected)
+    }
+    private fun submit(turn:Turn){
+        rpc("prompt.submit",turn.submission(),onError={ error ->
+            val rejected=turn.rejected(error)
+            if(rejected==null) offline("Checking delivery…",true)
+            else {
+                early.clear()
+                update(rejected)
+            }
+        }){ receipt ->
             if(receipt==null) { offline("Checking delivery…",true); return@rpc }
             val accepted=turn.receipt(receipt)
             if(accepted.admission.isEmpty()){ offline("Checking the admission…",true); return@rpc }
