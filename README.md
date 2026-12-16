@@ -1,18 +1,18 @@
 <h1 align="center">Hermes Pocket</h1>
 
-<p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> directly from Android over private HTTPS.</p>
+<p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-v0.1.1-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.1.1" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.0/HermesPocket-v0.2.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.2.0" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-v0.1.1-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.1.1">Release notes and SHA-256</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">21-second walkthrough</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.2.0/HermesPocket-v0.2.0-debug.apk">Download APK</a></strong> · Android 8+ · 9.6 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.2.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.1.1/HermesPocket-demo.mp4">v0.1.1 chat demo</a>
 </p>
 
 <p align="center">
-  <img src="docs/welcome.png" alt="Connect to a private Hermes server or try offline preview" width="30%">
+  <img src="docs/welcome.png" alt="Choose Internet or Private to reach your Hermes gateway" width="30%">
   <img src="docs/chat.png" alt="Chat with links, a collapsed tool trace and the message composer" width="30%">
   <img src="docs/sources.png" alt="Expanded tool activity and source destinations" width="30%">
 </p>
@@ -27,14 +27,19 @@ Download the APK on a trusted Android device, open it and choose **Install**. La
 ## What you can do
 
 - Keep one mobile chat across fresh model contexts, with history stored on your phone.
-- Stream replies, stop a request, and check delivery after losing the connection.
+- Stream replies, stop a request and reconnect when Android switches networks. Pocket checks pending requests before sending anything again.
 - Type `/` for command suggestions, switch models, browse skills and review managed apps.
 - Share text from Android into a draft. You choose when to send it.
 
 ## Connect to your Pi
 
-1. Keep your existing SSH or local console access. Check that your Pi’s authenticated Hermes Webapp works from your Android browser at a private HTTPS origin, for example over Tailscale Serve. Match the Webapp public URL to that origin. This build expects Hermes Basic sign-in, a certificate Android trusts, and the Webapp API at the root. It does not set up the server or install Hermes.
-2. Enter the same address in Pocket and tap **Connect to Hermes**. Enter credentials only on your own Hermes sign-in page. After the browser callback, return to Pocket. The loopback listener exists for up to three minutes. Pair again if Android killed the app during login.
+[Set up remote access on the Pi](docs/remote-access.md) once, then use the same HTTPS address at home and away. Pocket uses the Hermes gateway directly without WhatsApp or Discord. Keep SSH or local console access for recovery.
+
+- **Private** is the recommended route for a personal Pi. Use Tailscale Serve on the Pi and Tailscale on Android. The login page stays private.
+- **Internet** uses an outbound HTTPS tunnel such as Cloudflare Tunnel. No Android VPN is required. Use Nous or owner-only OIDC and disable password sign-in before publishing the route. Do not forward port 9120.
+
+1. With Wi-Fi off, open the Pi’s HTTPS address in your Android browser. Verify that it requires the expected login. The Webapp must run at the root of the hostname with a certificate Android trusts.
+2. Choose the matching mode, enter the same address in Pocket and tap **Connect to Hermes**. Enter credentials only on your own Hermes sign-in page. After the browser callback, return to Pocket. The loopback listener exists for up to three minutes. Pair again if Android killed the app during login.
 3. Check the connected host, returned version and profile in Settings. Only use a trusted personal Pi. A Webapp login can exercise operator privileges. No provider keys or full configuration are requested. The native tokens use AES-GCM with an Android Keystore key. The history itself resides in app-private SQLite without additional encryption. Backup is disabled. Clearing app storage or forgetting the device loses this phone’s timeline. Forgetting does not revoke the server session or stop active tools.
 4. The app creates a dedicated GUI session with a stable request ID. No session picker, lookup by title or messaging adapter is used. **Fresh context** opens another session and leaves earlier bubbles available on this device. Avoid other writers in this session. Pocket displays exchanges started here, not every outside edit of the server transcript.
 
@@ -58,9 +63,9 @@ Open this directory in Android Studio with JDK 21 and Android SDK 36. From Power
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-The second command uses connected Android test devices. The instrumentation suite uses a local TLS test gateway, fake credentials and separate test databases. It exercises missing acknowledgements, replay gaps, a fresh client reading persistent state, and PKCE. The TLS test certificate is confined to instrumentation. The downloadable APK uses normal Android trust.
+The second command uses connected Android test devices. The instrumentation suite uses a local TLS test gateway, fake credentials and separate test databases. It exercises missing acknowledgements, replay gaps, a fresh client reading persistent state, a simulated route change during a tool call, login provider selection and PKCE. The TLS test certificate is confined to instrumentation. The downloadable APK uses normal Android trust.
 
-For live acceptance, use a harmless read-only tool on the dedicated session. Lock during the call, reopen and compare one phone bubble against one Pi admission and one invocation. Repeat across Wi-Fi and cellular with private routing, after Android process death, and with the network interrupted just after Send. If the outcome cannot be proved, expect **Check again** and no automatic resubmission. Confirm that WhatsApp received no input. Also check Stop, another model and Fresh context. Real credentials and a real Pi are outside the automated suite.
+For live acceptance, use a harmless read-only tool on the dedicated session. Lock during the call, reopen and compare one phone bubble against one Pi admission and one invocation. Repeat across Wi-Fi and cellular with your chosen route, after Android process death, and with the network interrupted just after Send. If the outcome cannot be proved, expect **Check again** and no automatic resubmission. Confirm that WhatsApp received no input. Also check Stop, another model and Fresh context. Real credentials and a real Pi are outside the automated suite.
 
 ## Interface and motion
 

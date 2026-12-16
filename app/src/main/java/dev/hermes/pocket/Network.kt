@@ -18,6 +18,33 @@ fun origin(raw:String):String {
         uri.encodedPath=="/" && uri.query==null && uri.fragment==null)
     return uri.toString().removeSuffix("/")
 }
+// Hermes exposes this small, unauthenticated list on the Webapp sign-in gate.
+// Never negotiate a password provider over an Internet tunnel.
+enum class Route { Internet, Private }
+class PairingProblem(val explanation:String): IOException(explanation)
+fun selectLogin(route:Route, providers:JSONObject, pinned:String=""):String {
+    val listed=providers.rows("providers")
+    val ids=listed.map { it.str("name") }
+    if(route==Route.Internet && listed.any { it.str("name")=="basic" || it.optBoolean("supports_password") })
+        throw PairingProblem("This host offers password sign-in. Keep it private or disable passwords on the Pi before exposing it.")
+    val choices=if(route==Route.Internet) listOf("nous","self-hosted") else listOf("basic","nous","self-hosted")
+    if(pinned.isNotBlank() && (pinned !in ids || pinned !in choices))
+        throw PairingProblem("The original sign-in provider isn’t available on this gateway.")
+    return pinned.ifBlank { choices.firstOrNull { it in ids }
+        ?: throw PairingProblem(if(route==Route.Internet) "Enable Nous or owner-only OIDC on the gateway first."
+            else "Enable Hermes Webapp sign-in on the Pi first.") }
+}
+
+fun pairingOrigin(raw:String,route:Route):String {
+    val url=origin(raw)
+    val h=url.toHttpUrl().host.trimEnd('.')
+    if(h=="localhost" || h.endsWith(".localhost") || h=="::1" || h=="0.0.0.0" || h.startsWith("127."))
+        throw PairingProblem("That address points to this phone. Enter the Pi’s HTTPS address.")
+    if(route==Route.Internet && (h.endsWith(".local") || h.endsWith(".ts.net") ||
+        Regex("""(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+""").matches(h)))
+        throw PairingProblem("This looks like a private address. Choose Private or enter your tunnel’s HTTPS address.")
+    return url
+}
 class Status(val code:Int):IOException()
 class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder()
     .followRedirects(false).retryOnConnectionFailure(false)
@@ -53,13 +80,16 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
         return client.newWebSocket(req,listener)
     }
     private fun b64(bytes:ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.NO_PADDING or Base64.URL_SAFE)
-    fun signIn(host:String, socket:ServerSocket, browser:(String)->Unit):JSONObject {
+    fun signIn(host:String, socket:ServerSocket, route:Route, pinned:String, browser:(String)->Unit):JSONObject {
+        val providers=execute(Request.Builder().url("$host/api/auth/providers"))
+        val provider=selectLogin(route,providers,pinned)
+        if(socket.isClosed) throw SocketException("Sign-in cancelled")
         val verifier=b64(ByteArray(48).also { SecureRandom().nextBytes(it) })
         val state=newId()
         val challenge=b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         val local="http://127.0.0.1:${socket.localPort}"
         val url="$host/auth/native/authorize".toHttpUrl().newBuilder()
-            .addQueryParameter("provider","basic").addQueryParameter("state",state)
+            .addQueryParameter("provider",provider).addQueryParameter("state",state)
             .addQueryParameter("code_challenge",challenge).addQueryParameter("code_challenge_method","S256")
             .addQueryParameter("redirect_uri","$local/callback").build()
         browser(url.toString())
@@ -85,7 +115,11 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
                 peer.getOutputStream().write(("HTTP/1.1 $status\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n$message").toByteArray())
                 code
             }
-            if(!code.isNullOrEmpty()) return execute(post("$host/auth/native/token",obj("code" to code,"code_verifier" to verifier)))
+            if(!code.isNullOrEmpty()) {
+                val credentials=execute(post("$host/auth/native/token",obj("code" to code,"code_verifier" to verifier)))
+                if(credentials.str("provider")!=provider) throw PairingProblem("The gateway returned a different sign-in provider.")
+                return credentials
+            }
         }
         throw SocketTimeoutException()
     }

@@ -66,6 +66,24 @@ class RecoveryTest {
             .put(obj("role" to "assistant","content" to "correct"))
         assertEquals("correct",sent.reconcile(snapshot.put("messages",messages),emptyList()).answer)
     }
+    @Test fun neverUsePasswordOnTunnel(){
+        fun providers(vararg names:String)=obj("providers" to JSONArray(names.map { obj("name" to it,"supports_password" to (it=="basic")) }))
+        assertEquals("nous",selectLogin(Route.Internet,providers("nous")))
+        assertEquals("self-hosted",selectLogin(Route.Internet,providers("self-hosted")))
+        assertEquals("basic",selectLogin(Route.Private,providers("basic","nous")))
+        for(p in listOf(providers("basic"),providers("basic","nous"),providers(),providers("other")))
+            assertTrue(runCatching { selectLogin(Route.Internet,p) }.exceptionOrNull() is PairingProblem)
+        assertTrue(runCatching { selectLogin(Route.Internet,providers("nous"),"self-hosted") }.isFailure)
+    }
+    @Test fun privateAddressesAndLoopback(){
+        for(url in listOf("https://localhost","https://127.0.0.1:9120","https://[::1]"))
+            Route.entries.forEach { assertTrue(runCatching { pairingOrigin(url,it) }.isFailure) }
+        for(url in listOf("https://pi.example.ts.net","https://192.168.1.24","https://pi.local")){
+            assertTrue(runCatching { pairingOrigin(url,Route.Internet) }.isFailure)
+            assertEquals(url,pairingOrigin(url,Route.Private))
+        }
+        assertEquals("https://hermes.example.com",pairingOrigin("https://hermes.example.com/",Route.Internet))
+    }
     @Test fun originIsHttpsOnly(){
         assertEquals("https://pi.test",origin("https://pi.test/"))
         for(raw in listOf("http://pi.test","https://id:pw@pi.test","https://pi.test/token","https://pi.test?key=abc"))

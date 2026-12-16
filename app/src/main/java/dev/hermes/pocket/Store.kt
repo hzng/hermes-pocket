@@ -49,17 +49,25 @@ class Store(ctx:Context,name:String="pocket.db"):SQLiteOpenHelper(ctx,name,null,
             generateKey()
         }
     }
-    fun seal(host:String,data:JSONObject){
+    fun seal(host:String,data:JSONObject,route:Route?=null){
         require(data.str("access_token").isNotEmpty() && data.str("user_id").isNotBlank())
         val previous=this["account"]
         require(previous.isEmpty() || previous==data.str("user_id") && host==this["host"])
+        val provider=data.str("provider")
+        require(this["provider"].let { it.isEmpty() || it==provider })
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,key)
         cipher.updateAAD(host.toByteArray())
         val bytes=cipher.iv+cipher.doFinal(data.toString().toByteArray())
-        this["account"]=data.str("user_id")
-        this["host"]=host
-        this["login"]=Base64.encodeToString(bytes,Base64.NO_WRAP)
+        writableDatabase.beginTransaction()
+        try {
+            this["account"]=data.str("user_id")
+            this["host"]=host
+            this["provider"]=provider
+            if(route!=null) this["route"]=route.name
+            this["login"]=Base64.encodeToString(bytes,Base64.NO_WRAP)
+            writableDatabase.setTransactionSuccessful()
+        } finally { writableDatabase.endTransaction() }
     }
     fun login():JSONObject {
         val bytes=Base64.decode(this["login"],Base64.NO_WRAP)

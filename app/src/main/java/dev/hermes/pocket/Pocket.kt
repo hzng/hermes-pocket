@@ -16,7 +16,7 @@ import kotlin.math.min
 data class Item(val title:String,val detail:String="",val value:String=title)
 data class Panel(val title:String,val items:List<Item> = emptyList(),val note:String="")
 data class Screen(
-    val host:String="", val preview:Boolean=false, val ready:Boolean=false, val login:Boolean=false,
+    val host:String="", val route:Route=Route.Private, val preview:Boolean=false, val ready:Boolean=false, val login:Boolean=false,
     val status:String="Starting…", val version:String="", val profile:String="", val model:String="",
     val turns:List<Turn> = emptyList(), val activity:String="", val success:Boolean=false,
     val options:List<Item> = emptyList(), val panel:Panel?=null, val challenge:JSONObject?=null,
@@ -62,13 +62,14 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private fun runIO(block:()->Unit)=viewModelScope.launch(io) {
         try { block() } catch(e:Exception) {
             if(e is CancellationException) throw e
-            offline(reason(e),e !is IllegalArgumentException && e !is Status)
+            offline(reason(e),e !is IllegalArgumentException && (e !is Status || e.code in 500..599 || e.code==429))
         }
     }
     private fun reason(e:Exception) = when(e) {
         is Status -> if(e.code==401 || e.code==403) "Sign in again to reconnect." else "Hermes returned HTTP ${e.code}."
         is javax.net.ssl.SSLException -> "Couldn’t verify HTTPS. Check the host certificate."
-        is java.io.IOException -> "Can’t reach Hermes. Check your private network."
+        is PairingProblem -> e.explanation
+        is java.io.IOException -> if(s.route==Route.Internet) "Can’t reach Hermes. Check the tunnel and mobile data." else "Can’t reach Hermes. Check your private network."
         is IllegalArgumentException -> "Check the HTTPS address, account and active profile."
         is android.database.SQLException -> "Couldn’t save this chat. Check phone storage."
         else -> "Couldn’t read the Hermes response. Check the server version."
@@ -76,7 +77,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     init {
         runIO {
             session=db["session"]
-            s=s.copy(host=db["host"],turns=db.history(),profile=db["profile"],model=db["model"],
+            val route=if(db["route"]==Route.Internet.name) Route.Internet else Route.Private
+            s=s.copy(host=db["host"],route=route,turns=db.history(),profile=db["profile"],model=db["model"],
                 status="Offline",needsLogin=db["host"].isNotEmpty() && db["login"].isEmpty())
         }
     }
@@ -89,9 +91,22 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     fun share(text:String)=runIO { s=s.copy(pendingDraft=text) }
     fun consumeShare()=runIO { s=s.copy(pendingDraft="") }
 
-    fun pair(raw:String)=runIO {
+    // A default route switch invalidates old pooled TCP connections. A new
+    // ticket resumes the durable session through the same read-only checks.
+    fun networkChanged()=runIO {
+        if(active && !s.preview && !s.login && !s.needsLogin && s.host.isNotBlank()){
+            network.client.connectionPool.evictAll()
+            connect()
+        }
+    }
+
+    fun pair(raw:String,selected:Route?=null)=runIO {
         if(s.login || s.preview) return@runIO
-        val host=runCatching { origin(raw) }.getOrNull()
+        val route=if(s.host.isEmpty()) selected ?: Route.Internet else s.route
+        val host=try { pairingOrigin(raw,route) } catch(e:PairingProblem){
+            s=s.copy(error=e.explanation)
+            return@runIO
+        } catch(_:IllegalArgumentException){ null }
         if(host==null || (s.host.isNotBlank() && host!=s.host)){
             s=s.copy(error="Enter your Hermes HTTPS origin without a path.")
             return@runIO
@@ -99,10 +114,11 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         disconnect()
         val server=ServerSocket(0,4,InetAddress.getByName("127.0.0.1"))
         listener=server
-        s=s.copy(login=true,error="",status="Waiting for browser")
+        val pinned=db["provider"].ifEmpty { if(s.host.isNotBlank()) "basic" else "" }
+        s=s.copy(login=true,route=route,error="",status="Waiting for browser")
         viewModelScope.launch(Dispatchers.IO) {
             val result=runCatching { server.use {
-                network.signIn(host,server) { url ->
+                network.signIn(host,server,route,pinned) { url ->
                     getApplication<Application>().startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             } }
@@ -111,10 +127,17 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 listener=null
                 s=s.copy(login=false,status="Offline")
                 result.onSuccess {
-                    db.seal(host,it)
+                    db.seal(host,it,route)
                     s=s.copy(host=host,needsLogin=false)
                     if(active) connect()
-                }.onFailure { s=s.copy(error="Sign-in didn’t finish. Check Basic sign-in on your Pi and try again.") }
+                }.onFailure {
+                    s=s.copy(error=when(it){
+                        is PairingProblem -> it.explanation
+                        is Status -> "Gateway sign-in returned HTTP ${it.code}. Check the Webapp URL and sign-in settings."
+                        is java.io.IOException -> reason(it)
+                        else -> "Couldn’t start sign-in. Check that the address opens the Hermes Webapp."
+                    })
+                }
             }
         }
     }

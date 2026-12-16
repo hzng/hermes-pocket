@@ -30,7 +30,12 @@ class GatewayTest {
     @Test fun lockedAfterAckAndReplayGap() = scenario(false)
     @Test fun ambiguousGapIsReadOnlyEvenAfterCheckAgain() = scenario(true,true)
 
-    @Test fun nativeSignInVerifiesStateAndProofKey(){
+    @Test fun nativeSignInVerifiesStateAndProofKey()=loginThrough(Route.Private,"basic")
+    @Test fun tunnelSignInWithNous()=loginThrough(Route.Internet,"nous")
+    @Test fun tunnelSignInWithOidc()=loginThrough(Route.Internet,"self-hosted")
+    @Test fun networkHandoffWhileRunning()=scenario(false,handoff=true)
+
+    private fun loginThrough(route:Route,provider:String){
         val app=ApplicationProvider.getApplicationContext<Application>()
         val db=Store(app,"pkce-test.db")
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
@@ -39,16 +44,19 @@ class GatewayTest {
         val client=OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(),trust.trustManager).build()
         val server=MockWebServer()
         server.useHttps(tls.sslSocketFactory(),false)
-        server.enqueue(MockResponse().setBody(obj("user_id" to "mock","access_token" to "fake").toString()))
+        server.enqueue(MockResponse().setBody(obj("providers" to JSONArray().put(obj("name" to provider,
+            "supports_password" to (provider=="basic")))).toString()))
+        server.enqueue(MockResponse().setBody(obj("provider" to provider,"user_id" to "mock","access_token" to "fake").toString()))
         server.start()
         try {
             val host=server.url("/").toString().removeSuffix("/")
             var challenge=""
             val token=ServerSocket(0,4,InetAddress.getByName("127.0.0.1")).use { callback ->
-                Network(db,client).signIn(host,callback){ address ->
+                Network(db,client).signIn(host,callback,route,""){ address ->
                     val url=address.toHttpUrl()
                     assertEquals("/auth/native/authorize",url.encodedPath)
                     assertEquals("S256",url.queryParameter("code_challenge_method"))
+                    assertEquals(provider,url.queryParameter("provider"))
                     challenge=url.queryParameter("code_challenge")!!
                     val local=url.queryParameter("redirect_uri")!!.toHttpUrl()
                     assertEquals("127.0.0.1",local.host)
@@ -60,13 +68,18 @@ class GatewayTest {
                     }
                 }
             }
+            val check=server.takeRequest()
+            assertEquals("/api/auth/providers",check.path)
+            assertNull(check.getHeader("Authorization"))
             val request=server.takeRequest()
             assertEquals("/auth/native/token",request.path)
             val payload=JSONObject(request.body.readUtf8())
             assertEquals("right-code",payload.getString("code"))
             val digest=MessageDigest.getInstance("SHA-256").digest(payload.getString("code_verifier").toByteArray())
             assertEquals(challenge,Base64.encodeToString(digest,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
-            db.seal(host,token)
+            db.seal(host,token,route)
+            assertEquals(route.name,db["route"])
+            assertEquals(provider,db["provider"])
             assertEquals("fake",db.login().str("access_token"))
         } finally {
             db.close()
@@ -75,7 +88,7 @@ class GatewayTest {
         }
     }
 
-    private fun scenario(drop:Boolean,ambiguous:Boolean=false) = runBlocking {
+    private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
@@ -167,6 +180,17 @@ class GatewayTest {
             waitFor(first){it.ready}
             first.send("Read my note")
             waitFor(first){ it.last!=null && (if(drop) !it.ready else it.last?.tools?.isNotEmpty()==true) }
+            if(handoff){
+                first.networkChanged()
+                val done=waitFor(first){it.last?.phase==Phase.Done}
+                assertEquals("One result",done.turns.single().answer)
+                assertEquals(1,submitCount.get())
+                assertEquals(1,toolCount.get())
+                assertEquals(2,valid.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             first.foreground(false)
             waitFor(first){it.status=="Offline"}
             val reopened=Store(app,file)
