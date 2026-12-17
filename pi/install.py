@@ -36,6 +36,7 @@ def main():
         sys.exit("A different plugin already exists at the target path.")
     print("Hermes home", home)
     print("Vault", root)
+    print("Pocket chat history will sync to", home / "pocket-history", "outside the vault.")
     print("Installs the pocket-optimizer skill and enables a Hermes Pocket folder for drafts and backups.")
     print("Authenticated clients with session control will be able to list, read and edit Markdown here.")
     if input("Type install to continue ").strip() != "install":
@@ -48,7 +49,7 @@ def main():
         with temporary.open("xb") as f:
             f.write(archive.read("pocket-optimizer/SKILL.md"))
         os.replace(temporary, skill / "SKILL.md")
-        for name in ("plugin.yaml","__init__.py","vault.path"):
+        for name in ("plugin.yaml","history.py","__init__.py","vault.path"):
             data = str(root).encode() if name == "vault.path" else archive.read("pocketnotes/"+name)
             tmp = dest / (name + ".new." + os.urandom(6).hex())
             with tmp.open("xb") as f:

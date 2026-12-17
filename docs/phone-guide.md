@@ -1,8 +1,23 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.0 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.0/HermesPocket-v0.5.0-debug.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private**.
+Install the [v0.5.1 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.1/HermesPocket-v0.5.1-debug.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private**.
 
 ## Everyday use
+
+Tap **Chat ⌄** directly below the Hermes header to expand navigation. Choose Chat, Library or Setup. The menu collapses after you choose a page. The mascot still opens Vault.
+
+## Chat history
+
+1. **Pi** — Use the [combined installer](#connect-obsidian) once. It covers chat history, the vault and Optimize Agent. You can skip all earlier installers. Wait for active work to finish before restarting the gateway.
+2. **Android** — Update the existing app in place. Keep its data and login. Open Pocket with Tailscale connected and keep it open for the first transfer. Expand the navigation row and choose **Setup → Chat history**.
+3. Wait for **History synced**. Pocket copies completed exchanges to the Pi in order. It compares the SHA-256 of each saved exchange with the original and checkpoints the result. It checks for already accepted batches after a disconnect. No old prompt is submitted to the model again. If a transfer fails, the original unsynced messages remain on your phone. Reconnect or tap **Sync history** to continue.
+4. Return to Chat and scroll up. Pocket loads older messages in pages of up to 20 exchanges. The recent 100 individual messages remain available offline, counting each question and reply separately. Older pages are held in memory while you read and released when you return to the latest messages. Unsynced exchanges and pending sends can temporarily exceed the limit. Without the updated Pi plugin, the phone keeps its local originals.
+
+The archive is one SQLite file per Pocket installation under `$HERMES_HOME/pocket-history/` (normally `~/.hermes/pocket-history/`). It lives outside Obsidian and survives model changes and fresh contexts. Protect and back up this folder on the Pi. It contains chat text and tool summaries in plaintext with private filesystem permissions. A trusted session controller can access the archive with its stream ID. The phone keeps that ID in private app data. **Do not clear storage, uninstall Pocket or forget the device to fix a sync problem.** Re-pairing creates a new timeline. This version has no automatic import from an earlier installation.
+
+The [Android migration and paging code](../app/src/main/java/dev/hermes/pocket/Timeline.kt) uses the [history RPC](../pi/pocketnotes/history.py) over the existing authenticated WebSocket. A separate archive preserves the phone’s original timeline across multiple Hermes sessions, including turns no longer available in the active model context.
+
+## Shortcuts
 
 - **Chat** keeps a single timeline on this phone. Tap a faint tool row to expand it or tap a link label to open its destination. Check the destination host in Sources when unsure. Type `/` for live suggestions. Use `/model` for this session, `/connectors` for connected services, `/compress` to summarize context or `/new` to start fresh. Some interactive commands require the Webapp.
 - **Library → Skills** searches the current library and opens skill instructions. Confirming a toggle changes that skill on the Pi for this profile. Other clients can be affected.
@@ -22,7 +37,7 @@ Graph reads note bodies into memory on the phone and keeps a small cache of link
 
 ## Optimize Agent
 
-**On the Pi**, run the [Pocket Notes installer below](#connect-obsidian) once for v0.5.0, even if the vault already works. The installer keeps your selected vault, upgrades the plugin to 1.1.0 and installs the [pocket-optimizer skill](../pi/pocket-optimizer/SKILL.md) in the same Hermes profile. Leave the skill enabled. Keep the existing Tailscale address. You can still use chat and browse skills without the plugin.
+**On the Pi**, run the [Pocket Notes installer below](#connect-obsidian) once for v0.5.1, even if the vault already works. The installer keeps your selected vault, upgrades the plugin to 1.2.0 and installs the [pocket-optimizer skill](../pi/pocket-optimizer/SKILL.md) in the same Hermes profile. Leave the skill enabled. Keep the existing Tailscale address. You can still use chat and browse skills without the plugin.
 
 **On Android**, install the APK over your existing copy. Open **Library → Formats** and check for **Synced with Obsidian**. If the Pi was offline or you just upgraded the plugin, reconnect and tap **Sync**.
 
@@ -47,14 +62,14 @@ The plugin creates three folders in your selected vault.
 
 ## Connect Obsidian
 
-Vault, Save to Obsidian and Optimize Agent use this [optional plugin](../pi/pocketnotes/__init__.py). The regular [Obsidian skill](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/skills/note-taking/obsidian/SKILL.md) helps the model use files. Pocket needs a direct editor with version checks. Viewing and saving ordinary notes uses the plugin directly. Edited format instructions are sent separately to the optimizer.
+Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional plugin](../pi/pocketnotes/__init__.py). The regular [Obsidian skill](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/skills/note-taking/obsidian/SKILL.md) helps the model use files. Pocket needs a direct editor with version checks. Viewing and saving ordinary notes uses the plugin directly. Edited format instructions are sent separately to the optimizer.
 
 1. Back up the vault. Check that the actual vault folder, including `.obsidian`, is present on the Pi and writable by your Hermes user. If it only exists on another device, sync it to the Pi first. Use a trusted, personal Hermes profile. **All authenticated clients with session control on that gateway can call the plugin.** The vault restriction applies to the plugin only. Existing Hermes tools retain their own permissions.
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.0/pocketnotes-v0.5.0.pyz
-echo 'fbba716b395cec1f6963f21e32a759767759c1bc79736d110bad51475386a867  pocketnotes-v0.5.0.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.0.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.1/pocketnotes-v0.5.1.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.1.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.1.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).
@@ -82,7 +97,7 @@ tailscale serve status
 
 If the local request works, test the same path at your private HTTPS address in the phone browser with Tailscale enabled. For basic authentication, use the Webapp account you set up. See [connection troubleshooting](remote-access.md). Avoid clearing Pocket data to fix a network problem.
 
-When a request says **Acceptance unconfirmed**, use **Check again**. Avoid sending another copy. A stored submission ID is checked against pending work, replay, receipts and transcript metadata. Unresolved outcomes stay blocked. See [upgrade recovery](../README.md#upgrading-with-a-stuck-text-message) for rejected messages from older releases.
+When a request says **Acceptance unconfirmed**, use **Check again**. Avoid sending another copy. A stored submission ID is checked against pending work, replay, receipts and transcript metadata. Unresolved outcomes stay blocked. See [upgrade recovery](../README.md#recover-an-unconfirmed-send-from-v022-or-earlier) for rejected messages from older releases.
 
 ## Why the Desktop protocol
 

@@ -22,6 +22,8 @@ data class Screen(
     val host:String="", val route:Route=Route.Private, val preview:Boolean=false, val ready:Boolean=false, val login:Boolean=false,
     val status:String="Starting…", val version:String="", val profile:String="", val model:String="",
     val turns:List<Turn> = emptyList(), val activity:String="", val success:Boolean=false,
+    val earlier:Boolean=false,val paging:Boolean=false,val pageError:String="",
+    val archiveStatus:String="Waiting for the Pi",val syncingHistory:Boolean=false,
     val options:List<Item> = emptyList(), val panel:Panel?=null, val challenge:JSONObject?=null,
     val error:String="", val needsLogin:Boolean=false, val pendingDraft:String="", val reviewId:String="",
     val tab:Tab=Tab.Chat,val capabilities:List<String> = emptyList(),val commands:Int=0,
@@ -114,6 +116,62 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private val formatScope=CoroutineScope(viewModelScope.coroutineContext+io)
     private val formatRequests=mutableMapOf<String,CompletableDeferred<JSONObject>>()
     internal val studio=FormatStudio(db,formatScope,::formatCall)
+    private val timeline=Timeline(db,::formatCall)
+    private var syncJob:Job?=null
+    private var pageJob:Job?=null
+
+    private fun syncHistory(){
+        if(!s.ready || s.preview || syncJob?.isActive==true)return
+        if("plugin-rpc-v1" !in s.capabilities){
+            s=s.copy(archiveStatus="History stays on this phone. Pi plugin support is unavailable.")
+            return
+        }
+        syncJob=viewModelScope.launch(io){
+            s=s.copy(syncingHistory=true,archiveStatus="Checking history on Pi…")
+            try{
+                val complete=timeline.sync(session){count ->
+                    s=s.copy(archiveStatus="Verified $count exchanges on Pi…")
+                }
+                val status=when{
+                    !complete -> "Waiting for an unfinished exchange. Originals kept on device."
+                    s.busy -> "History synced · current request pending"
+                    else -> "History synced · up to 100 messages cached"
+                }
+                s=s.copy(syncingHistory=false,archiveStatus=status)
+            }catch(e:Exception){
+                if(e is CancellationException)throw e
+                s=s.copy(syncingHistory=false,archiveStatus="History sync paused. Local copies kept. Check Pocket Notes 1.2 on the Pi and retry.")
+            }
+        }
+    }
+    fun retryHistory()=runIO {syncHistory()}
+    fun older()=runIO {
+        val first=s.turns.firstOrNull() ?: return@runIO
+        if(!s.earlier || s.paging || s.preview)return@runIO
+        s=s.copy(paging=true,pageError="")
+        pageJob=viewModelScope.launch(io){
+            try{
+                val page=timeline.older(session,first)
+                if(first!=s.turns.firstOrNull()){
+                    s=s.copy(paging=false)
+                    return@launch
+                }
+                val keep=if(first.question.isEmpty())s.turns.drop(1) else s.turns
+                val ids=page.turns.mapTo(mutableSetOf()){it.id}
+                check(keep.none{it.id in ids})
+                s=s.copy(turns=page.turns+keep,earlier=page.more,paging=false)
+            }catch(e:Exception){
+                if(e is CancellationException)throw e
+                s=s.copy(paging=false,pageError=if(!s.ready)"Reconnect to load older messages" else "Couldn’t load older messages")
+            }
+        }
+    }
+    fun releasePages()=runIO {
+        if(!s.preview && !s.paging && s.turns.size>50){
+            val recent=recentPage(s.turns.asReversed().asSequence(),s.earlier)
+            s=s.copy(turns=recent.turns,earlier=recent.more)
+        }
+    }
 
     // Independent deadlines keep a slow plugin from interrupting chat.
     private suspend fun formatCall(method:String,params:JSONObject):JSONObject {
@@ -156,7 +214,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             session=db["session"]
             studio.load()
             val route=if(db["route"]==Route.Internet.name) Route.Internet else Route.Private
-            s=s.copy(host=db["host"],route=route,turns=db.history(),profile=db["profile"],model=db["model"],alerts=db["alerts"]=="true",
+            val recent=db.recent()
+            s=s.copy(host=db["host"],route=route,turns=recent.turns,earlier=recent.more,profile=db["profile"],model=db["model"],alerts=db["alerts"]=="true",
                 status="Offline",needsLogin=db["host"].isNotEmpty() && db["login"].isEmpty())
             if(db["pairing"]=="started"){
                 db["pairing"]=""
@@ -169,7 +228,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         active=on
         visible.value=on
         if(!s.preview && !s.login && s.host.isNotEmpty()){
-            if(on && watching && s.ready) studio.sync()
+            if(on && watching && s.ready){ studio.sync();syncHistory() }
             else if(on && !s.needsLogin) connect()
             else if(!on && !watching) disconnect()
         }
@@ -281,6 +340,9 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     fun check()=runIO { if(!s.preview) connect() }
     private fun disconnect(){
+        syncJob?.cancel()
+        pageJob?.cancel()
+        s=s.copy(syncingHistory=false,paging=false,archiveStatus="Waiting for the Pi")
         studio.disconnect()
         formatRequests.values.forEach { it.cancel() }
         formatRequests.clear()
@@ -437,6 +499,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
         buffered.forEach { if(it.optLong("seq")>sequence) live(it) }
         watch()
+        syncHistory()
         if("plugin-rpc-v1" in s.capabilities)studio.connect(id)
         rpc("commands.catalog",obj("session_id" to id)){ r ->
             val pairs=r?.optJSONArray("pairs")
@@ -507,6 +570,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         val list=if(previous?.id==t.id) s.turns.dropLast(1)+t else s.turns+t
         val success=t.phase==Phase.Done && previous?.busy==true
         s=s.copy(turns=list,success=success,activity=if(t.busy) s.activity else "",challenge=if(t.busy) s.challenge else null)
+        if(!s.preview && persist && !t.busy)syncHistory()
+        if(!s.preview && (previous?.id!=t.id || previous.messages!=t.messages && s.turns.size<=51))releasePages()
         if(t.busy!=previous?.busy || t.review!=previous?.review) watch()
         if(!t.busy && !active && !s.preview) viewModelScope.launch(io){if(!active && !s.busy) disconnect()}
         if(success) viewModelScope.launch(io){ delay(1750); if(s.last?.id==t.id) s=s.copy(success=false) }
@@ -822,6 +887,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
     }
     override fun onCleared(){
+        syncJob?.cancel()
+        pageJob?.cancel()
         studio.disconnect()
         stopWatch()
         listener?.close()

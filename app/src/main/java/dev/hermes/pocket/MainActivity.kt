@@ -208,34 +208,34 @@ class MainActivity:ComponentActivity() {
         }
     }
     LaunchedEffect(draft,s.ready){ vm.suggest(draft) }
-    LaunchedEffect(s.turns.size) {
-        if(s.turns.isNotEmpty()) scroll.scrollToItem(s.turns.lastIndex)
+    val end=s.turns.lastIndex
+    var positioned by remember{mutableStateOf(false)}
+    LaunchedEffect(last?.id) {
+        if(last!=null){
+            scroll.scrollToItem(end)
+            positioned=true
+        }
+    }
+    val nearStart by remember {derivedStateOf{scroll.firstVisibleItemIndex<=3}}
+    val nearEnd by remember {derivedStateOf{
+        !scroll.isScrollInProgress && scroll.layoutInfo.totalItemsCount>0 &&
+            scroll.firstVisibleItemIndex>=scroll.layoutInfo.totalItemsCount-6
+    }}
+    LaunchedEffect(positioned,nearStart,s.ready,s.earlier){
+        if(positioned && nearStart && s.earlier && !s.paging)vm.older()
+    }
+    LaunchedEffect(nearEnd){
+        if(nearEnd && positioned && optimize.isEmpty())vm.releasePages()
     }
     LaunchedEffect(last?.answer,s.activity) {
         val visible=scroll.layoutInfo.visibleItemsInfo.lastOrNull()
-        if(visible!=null && visible.index==s.turns.lastIndex && !scroll.isScrollInProgress){
+        if(visible!=null && visible.index==end && !scroll.isScrollInProgress){
             val distance=visible.offset+visible.size-scroll.layoutInfo.viewportEndOffset
             if(distance in 1..180) scroll.scrollToItem(visible.index,(visible.size-scroll.layoutInfo.viewportEndOffset).coerceAtLeast(0))
         }
     }
     Column(Modifier.fillMaxSize().widthIn(max=720.dp).padding(horizontal=18.dp)){
-        Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.size(54.dp).clip(CircleShape)
-                .clickable(onClickLabel="Open Obsidian vault"){keyboard?.hide(); vm.navigate(Tab.Vault)}){
-                Sprig(mood,Modifier.fillMaxSize())
-            }
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)){
-                Text("Hermes",fontSize=21.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.SemiBold)
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(if(s.preview) Color(0xFFFFD594) else if(s.ready)Lime else Muted,CircleShape))
-                    Spacer(Modifier.width(6.dp))
-                    Text(s.status,color=Muted,fontSize=13.sp)
-                }
-            }
-            TextButton({vm.fresh()},enabled=s.ready && !s.busy){Text("Fresh context")}
-        }
-        HorizontalDivider(color=Line)
+        PocketHeader(s,vm,mood)
         if(s.error.isNotEmpty() || s.needsLogin) Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
             Text(s.error.ifBlank { "Sign in again." },Modifier.weight(1f),color=Warning,fontSize=14.sp)
             TextButton({ when { s.login->vm.cancelLogin(); s.needsLogin->vm.pair(s.host); s.ready->vm.clearError(); else->vm.check() } }){
@@ -248,6 +248,13 @@ class MainActivity:ComponentActivity() {
             Text("Type / to explore commands",Modifier.padding(top=8.dp),color=Muted)
         } else LazyColumn(Modifier.weight(1f),state=scroll,contentPadding=PaddingValues(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(30.dp)){
             itemsIndexed(s.turns,key={_,t-> t.id}) { i,t ->
+                // The anchor is always a real turn, even during a fast fling
+                // to the top. Inserting a page preserves its stable item key.
+                if(i==0 && s.earlier){
+                    TextButton({vm.older()},Modifier.fillMaxWidth(),enabled=!s.paging){
+                        Text(if(s.paging)"Loading earlier messages…" else s.pageError.ifBlank{"Load earlier messages"})
+                    }
+                }
                 Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready,{vm.check()},
                     s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)},shelf.formats){
                     target=t.id
@@ -321,12 +328,12 @@ class MainActivity:ComponentActivity() {
                 SimpleDateFormat("EEE, MMM d  ·  h:mm a",Locale.getDefault()).format(Date(t.at)),
                 Modifier.align(Alignment.CenterHorizontally).padding(bottom=24.dp),color=Muted,fontSize=12.sp)
         }
-        Surface(Modifier.align(Alignment.End).padding(start=38.dp),
+        if(t.question.isNotEmpty())Surface(Modifier.align(Alignment.End).padding(start=38.dp),
             shape=RoundedCornerShape(23.dp,23.dp,5.dp,23.dp),color=Color(0xFF283229)){
             Text(t.question,Modifier.combinedClickable(onClick={},onLongClick={copy=t.question})
                 .padding(horizontal=17.dp,vertical=13.dp),fontSize=16.sp,lineHeight=23.sp)
         }
-        Spacer(Modifier.height(20.dp))
+        if(t.question.isNotEmpty())Spacer(Modifier.height(20.dp))
         ThoughtLine(t,activity,ready)
         if(t.answer.isNotEmpty()){
             val reply=remember(t.answer,t.busy,formats){renderReply(t.answer,formats,t.busy)}

@@ -1,4 +1,4 @@
-"""One authenticated RPC for Pocket. No HTTP listener, shell, or model tools."""
+"""Authenticated Pocket RPCs. No HTTP listener, shell, or model tools."""
 import contextlib
 import hashlib
 import json
@@ -270,6 +270,14 @@ def formats(params, *, session_id=None, **kwargs):
         return {"error": "vault_unavailable"}
 
 
+def sync_history(params, *, session_id=None, **kwargs):
+    if not session_id:
+        return {"error": "session_required"}
+    from .history import timeline
+    return timeline(_CONFIG.parents[2], params)
+
+
 def register(ctx):
+    ctx.register_rpc("history", sync_history)
     ctx.register_rpc("vault", handle)
     ctx.register_rpc("formats", formats)

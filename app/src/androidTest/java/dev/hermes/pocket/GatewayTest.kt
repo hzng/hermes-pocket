@@ -28,6 +28,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class GatewayTest {
     @Test fun workspaceUsesSeparateSourcesAndNeverAutosends() = scenario(false,features=true)
     @Test fun optimizerUsesDedicatedSocketSessionAndWaitsForApproval() = scenario(false,optimizer=true)
+    @Test fun chatPagesThroughAuthenticatedSocketWithoutResubmitting() = scenario(false,history=true)
     @Test fun approvalNotificationOpensWithoutPromptDetails() {
         val app=ApplicationProvider.getApplicationContext<Application>()
         org.junit.Assume.assumeTrue(TurnWatch.allowed(app))
@@ -131,7 +132,8 @@ class GatewayTest {
     }
 
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
-                         refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false) = runBlocking {
+                         refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false,
+                         history:Boolean=false) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -146,6 +148,7 @@ class GatewayTest {
         val sid="local-mobile"
         val submitCount=AtomicInteger()
         val optimized=AtomicInteger()
+        val saved=mutableListOf<String>()
         val toolCount=AtomicInteger()
         val tickets=AtomicInteger()
         val valid=AtomicInteger()
@@ -205,6 +208,22 @@ class GatewayTest {
                                     "runtime.describe" -> obj("profile_id" to "default","capabilities" to JSONArray(listOf(
                                         "durable-admission-v1","event-replay-v1","session-client-v1","plugin-rpc-v1")),
                                         "session_create" to obj("sources" to JSONArray().put("gui")))
+                                    "plugin.pocketnotes.history" -> if(!history || params.str("session_id")!=sid)obj("error" to "unsupported")
+                                        else when(params.str("op")){
+                                            "check"->obj("schema" to 1,"last" to saved.size)
+                                            "append"->{
+                                                val rows=params.strings("rows")
+                                                saved.addAll(rows)
+                                                obj("start" to params.getLong("start"),"hashes" to JSONArray(rows.map(::hashText)))
+                                            }
+                                            "older"->{
+                                                val anchor=params.getString("anchor")
+                                                val index=saved.indexOfFirst{Turn.decode(it).id==anchor}
+                                                val rows=saved.take(index).takeLast(20)
+                                                obj("anchor" to anchor,"rows" to JSONArray(rows),"more" to (index>rows.size))
+                                            }
+                                            else->obj("error" to "unsupported")
+                                        }
                                     "plugin.pocketnotes.formats" -> if(!optimizer || params.str("session_id")!=sid)obj("error" to "unsupported")
                                         else when(params.str("op")){
                                             "check"->obj("missing" to true)
@@ -281,12 +300,34 @@ class GatewayTest {
                 db["session"]=sid
                 val raw=JSONObject(Turn(sid,"My original question",id="original-id",phase=Phase.Unconfirmed,epoch="one").encode())
                 raw.remove("legacyEmptyAttachments")
-                db.writableDatabase.execSQL("INSERT INTO turns VALUES(?,?)",arrayOf("original-id",raw.toString()))
+                db.writableDatabase.execSQL("INSERT INTO turns(id,body) VALUES(?,?)",arrayOf("original-id",raw.toString()))
+            }
+            if(history){
+                db["session"]=sid
+                repeat(76){i->db.put(Turn(if(i<25)"old" else sid,"Question $i",answer="Reply $i",phase=Phase.Done))}
             }
             val first=Pocket(app,db,Network(db,client)){ browser.complete(it.toHttpUrl()) }
             first.foreground(true)
             suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
                 withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            if(history){
+                val latest=waitFor(first){it.archiveStatus.startsWith("History synced")}
+                assertEquals("Question 26",latest.turns.first().question)
+                assertTrue(latest.earlier)
+                first.older()
+                val page=waitFor(first){it.turns.size==70}
+                assertEquals("Question 6",page.turns.first().question)
+                first.older()
+                val all=waitFor(first){!it.earlier}
+                assertEquals(76,all.turns.size)
+                assertEquals(76,all.turns.distinctBy{it.id}.size)
+                first.releasePages()
+                assertEquals(latest.turns,waitFor(first){it.turns.size==50}.turns)
+                assertEquals(0,submitCount.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             if(optimizer){
                 waitFor(first){it.ready}
                 val studio=first.studio

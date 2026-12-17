@@ -1,8 +1,59 @@
 import os
 import tempfile
 import unittest
+import json
+import hashlib
+import uuid
 from pathlib import Path
 import pocketnotes as plugin
+
+
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve()
+        self.stream = str(uuid.uuid4())
+        plugin._CONFIG = self.home / "plugins/pocketnotes/vault.path"
+        self.raw = [json.dumps(dict(id=str(i), phase="Done", question="Travel 🗺", answer=str(i)),
+                               ensure_ascii=False) for i in range(65)]
+
+    def call(self, op, **args):
+        return plugin.sync_history(dict(op=op, stream=self.stream, **args), session_id="chat")
+
+    def test_no_duplicate_after_dropped_ack(self):
+        for i in range(0, 65, 20):
+            batch = self.raw[i:i+20]
+            receipt = self.call("append", start=i+1, rows=batch)
+            self.assertEqual(receipt["hashes"], [hashlib.sha256(b.encode()).hexdigest() for b in batch])
+            self.assertEqual(receipt, self.call("append", start=i+1, rows=batch))
+            self.assertEqual(receipt, self.call("verify", start=i+1, count=len(batch)))
+        self.assertEqual(self.call("check"), {"schema": 1, "last": 65})
+        self.assertFalse((self.home / "plugins").exists())
+        self.assertEqual(self.call("older", anchor="64")["rows"], self.raw[44:64])
+        self.assertEqual(self.call("older", anchor="20", inclusive=True)["rows"], self.raw[1:21])
+        self.assertEqual(self.call("older", anchor="1")["rows"], self.raw[:1])
+        self.assertFalse(self.call("older", anchor="1")["more"])
+        self.stream = str(uuid.uuid4())
+        self.assertEqual(self.call("check")["last"], 0)
+
+    def test_reject_conflicts_gaps_and_partial_writes(self):
+        self.call("append", start=1, rows=self.raw[:2])
+        for start, rows in [(2, self.raw[2:3]), (4, self.raw[3:4]), (3, self.raw[2:4]+self.raw[:1]),
+                            (3, self.raw[2:4]+['{"id":"x","phase":"Sending"}'])]:
+            self.assertIn("error", self.call("append", start=start, rows=rows))
+            self.assertEqual(self.call("check")["last"], 2)
+        self.assertIn("error", self.call("older", anchor="missing"))
+
+    def test_private_paths_and_session(self):
+        self.assertIn("error", plugin.sync_history({"op": "check", "stream": self.stream}))
+        original = self.stream
+        self.stream = "../vault"
+        self.assertIn("error", self.call("check"))
+        self.stream = original
+        (self.home / "pocket-history").symlink_to(self.home, target_is_directory=True)
+        self.assertIn("error", self.call("check"))
+        self.assertFalse((self.home / (self.stream + ".sqlite3")).exists())
 
 
 class NotesTest(unittest.TestCase):

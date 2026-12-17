@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.0/HermesPocket-v0.5.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.0" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.1/HermesPocket-v0.5.1-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.1" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.0/HermesPocket-v0.5.0-debug.apk">Download APK</a></strong> · Android 8+ · 10.4 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.1/HermesPocket-v0.5.1-debug.apk">Download APK</a></strong> · Android 8+ · 10.5 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.1">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -19,6 +19,9 @@
 </p>
 
 ## What you can do
+
+- **[Chat history](docs/phone-guide.md#chat-history)** syncs to your Pi and keeps the latest 100 messages on Android after verification. Scroll up to load older messages.
+- Tap **Chat ⌄** below the Hermes header for Chat, Library and Setup. Navigation starts collapsed.
 
 - **Chat** keeps one visible conversation through model changes, compaction and fresh contexts. Stream replies, expand tool details, follow links and type `/` for suggestions. A dropped connection triggers delivery checks before any retry.
 - Type `@` or tap **@** to add up to five note paths and enabled skill names to your message. Review the chips before sending.
@@ -32,7 +35,9 @@
 
 ## Upgrade
 
-Install the APK over your existing copy to keep the saved chat and login. For Optimize Agent, [update Pocket Notes on the Pi](docs/phone-guide.md#connect-obsidian) even if you already use the vault. The installer includes the new skill. Keep your existing Tailscale address.
+Run the [combined Pocket Notes installer on the Pi](docs/phone-guide.md#connect-obsidian) once for history, Vault and Optimize Agent. Skip earlier installers. Install the APK over your existing copy and keep your Tailscale address. Leave Pocket open until **Setup → Chat history** reports **History synced**. Until verification succeeds, unsynced local messages stay on the phone.
+
+<img src="docs/navigation.png" width="285" alt="Expanded navigation under the Hermes header">
 
 <img src="docs/optimize.png" width="285" alt="Previewing two Kyoto place cards and the rule for using them">
 
@@ -63,7 +68,7 @@ Download the APK on a trusted Android device, open it and choose **Install**. La
 
 1. With Wi-Fi off, open the Pi’s HTTPS address in your Android browser. Verify that it requires the expected login. The Webapp must run at the root of the hostname with a certificate Android trusts.
 2. Choose the matching mode, enter the same address in Pocket and tap **Connect to Hermes**. Enter credentials only on your own Hermes sign-in page. Complete the browser step within three minutes. When the browser asks you to return, switch back using Android Recent apps within 90 seconds. Keep Pocket open until **Connected** appears under Hermes. If the code expires or Android closes Pocket, start a fresh sign-in from Pocket.
-3. Check the connected host, returned version and profile in Setup. Only use a trusted personal Pi. A Webapp login can exercise operator privileges. No provider keys or full configuration are requested. The native tokens use AES-GCM with an Android Keystore key. The history itself resides in app-private SQLite without additional encryption. Backup is disabled. Clearing app storage or forgetting the device loses this phone’s timeline. Forgetting does not revoke the server session or stop active tools.
+3. Check the connected host, returned version and profile in Setup. Only use a trusted personal Pi. A Webapp login can exercise operator privileges. No provider keys or full configuration are requested. The native tokens use AES-GCM with an Android Keystore key. The cache and unsynced messages reside in app-private SQLite. The Pi stores the archive outside the vault. Neither database has additional app-level encryption. Android backup is disabled. Clearing app storage or forgetting the device loses this phone’s timeline. Forgetting does not revoke the server session or stop active tools.
 4. The app creates a dedicated GUI session with a stable request ID. No session picker, lookup by title or messaging adapter is used. **Fresh context** opens another session and leaves earlier bubbles available on this device. Avoid other writers in this session. Pocket displays exchanges started here, not every outside edit of the server transcript.
 
 ## Protocol and failure behavior
@@ -72,11 +77,11 @@ The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-ag
 
 - [Native authentication](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/routes.py) uses the browser, S256 PKCE, a state-checked 127.0.0.1 callback, token exchange and refresh after HTTP 401. Each connection checks the public /api/health endpoint, then requests a one-time ticket with POST /api/auth/ws-ticket, as in [Hermes Desktop](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/apps/desktop/electron/oauth-rest-request.ts). Pocket sends the ticket in the /api/ws subprotocol and verifies the saved profile before resuming the chat.
 - [Owner RPCs](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_controls.py) include runtime.describe, client.capabilities, session.create, session.events.since, session.resume, prompt.submit and prompt.receipt. Stop uses prompt.cancel scoped to the admission. The Pi handles interruption of a started turn and cancellation of a queued turn.
-- A pre-send SQLite commit records the frozen text, mobile session, submission ID and replay checkpoint. Account, HTTPS origin and profile remain pinned. Acknowledgements supply a separate admission ID. The app checks matching pending input IDs, replayed persisted turn IDs, receipts and stored user metadata. It never matches on question text. Local history survives compaction. A replay gap can lose interim deltas or tool labels.
+- A pre-send SQLite commit records the frozen text, mobile session, submission ID and replay checkpoint. Account, HTTPS origin and profile remain pinned. Acknowledgements supply a separate admission ID. The app checks matching pending input IDs, replayed persisted turn IDs, receipts and stored user metadata. It never matches on question text. The Pocket timeline survives compaction. A replay gap can lose interim deltas or tool labels.
 - **Acceptance unconfirmed** keeps the original row. **Check again** reads the owner without another submit. An unknown outcome or inconclusive read blocks further sends except for the explicit upgrade recovery described above. Review the mobile session on the Pi before resolving it. There is no automatic retry or claim of exactly-once execution when the host itself fails.
 - Slash suggestions use `commands.catalog` and `complete.slash`. Shortcuts include `/model`, `/skills`, `/new`, `/compress`, `/setup`, `/vault` and `/connectors`. Other supported commands use `command.dispatch`. Interactive workflows can require the Webapp.
 - Model choices come from `model.options`. Session changes use `session.mutate`. Connected apps use `connectors.list`. Approval and clarification replies use `approval.respond` and `clarify.respond`. See the [upstream files and API methods](docs/phone-guide.md#upstream-implementation-map).
-- Pocket Notes adds vault access and format synchronization to the existing authenticated connection. The [plugin source](pi/pocketnotes/__init__.py), [optimizer skill](pi/pocket-optimizer/SKILL.md) and [installer](pi/install.py) are included.
+- Pocket Notes adds chat history, vault access and format synchronization to the existing authenticated connection. The [plugin source](pi/pocketnotes/__init__.py), [optimizer skill](pi/pocket-optimizer/SKILL.md) and [installer](pi/install.py) are included.
 
 ## Build and verify
 

@@ -28,13 +28,67 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val Amber=Color(0xFFFFBD94)
 
+@Composable internal fun PocketHeader(s:Screen,vm:Pocket,mood:Mood=s.mood){
+    var expanded by remember(s.tab){ mutableStateOf(false) }
+    val keyboard=LocalSoftwareKeyboardController.current
+    val destinations=remember { listOf(Tab.Chat to Icons.Default.Home,
+        Tab.Skills to Icons.AutoMirrored.Filled.List,Tab.Setup to Icons.Default.Settings) }
+    fun label(tab:Tab)=if(tab==Tab.Skills)"Library" else tab.name
+    BackHandler(expanded){expanded=false}
+    Row(Modifier.fillMaxWidth().padding(top=9.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
+        Box(Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClickLabel="Open Obsidian vault"){keyboard?.hide();vm.navigate(Tab.Vault)}){
+            Sprig(mood,Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)){
+            Text("Hermes",fontSize=21.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.SemiBold)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.size(6.dp).background(if(s.preview)Amber else if(s.ready)Lime else Muted,
+                    androidx.compose.foundation.shape.CircleShape))
+                Spacer(Modifier.width(6.dp))
+                Text(s.status,color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+        }
+        if(s.tab==Tab.Chat)TextButton({vm.fresh()},enabled=s.ready && !s.busy){Text("Fresh context")}
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .clickable(onClickLabel=if(expanded)"Collapse navigation" else "Expand navigation"){
+            keyboard?.hide()
+            expanded=!expanded
+        }.heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
+        HorizontalDivider(Modifier.weight(1f),color=Line)
+        Text(if(expanded)"Navigate" else label(s.tab),Modifier.padding(start=16.dp,end=4.dp),
+            fontSize=13.sp,color=if(expanded)Muted else Lime,fontWeight=FontWeight.Medium)
+        Icon(if(expanded)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            null,Modifier.size(18.dp),tint=Muted)
+        Spacer(Modifier.width(14.dp))
+        HorizontalDivider(Modifier.weight(1f),color=Line)
+    }
+    androidx.compose.animation.AnimatedVisibility(visible=expanded){
+        Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            destinations.forEach { (tab,icon) ->
+                val selected=s.tab==tab
+                val tint=if(selected)Lime else Muted
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(if(selected)Lime.copy(.09f) else Card)
+                    .clickable{expanded=false;if(!selected)vm.navigate(tab)}.padding(vertical=8.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally){
+                    Icon(icon,null,Modifier.size(21.dp),tint=tint)
+                    Text(label(tab),color=tint,fontSize=13.sp,fontWeight=FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
 @Composable internal fun Workspace(s:Screen,vm:Pocket) {
     val notes by vm.notes.ui.collectAsStateWithLifecycle()
     val screens=rememberSaveableStateHolder()
-    val keyboard=LocalSoftwareKeyboardController.current
     val onChat=s.tab==Tab.Chat
     BackHandler(!onChat){vm.navigate(Tab.Chat)}
     Column(Modifier.fillMaxSize()) {
+        if(!onChat && s.tab!=Tab.Vault)Column(Modifier.padding(horizontal=18.dp)){PocketHeader(s,vm)}
         if(!onChat && s.challenge!=null) {
             TextButton({vm.navigate(Tab.Chat)},Modifier.fillMaxWidth()){Text("Hermes needs you · Review in chat")}
         }
@@ -45,24 +99,6 @@ private val Amber=Color(0xFFFFBD94)
                     Tab.Skills -> LibraryPage(s,vm)
                     Tab.Vault -> VaultPage(s,vm,notes)
                     Tab.Setup -> SetupPage(s,vm)
-                }
-            }
-        }
-        if(s.tab!=Tab.Vault && WindowInsets.ime.getBottom(LocalDensity.current)==0){
-            HorizontalDivider(color=Line)
-            Row(Modifier.fillMaxWidth().background(Page).padding(vertical=4.dp,horizontal=8.dp)){
-                val destinations=remember { listOf(Tab.Chat to Icons.Default.Home,
-                    Tab.Skills to Icons.AutoMirrored.Filled.List,Tab.Setup to Icons.Default.Settings) }
-                destinations.forEach { (tab,icon) ->
-                    val selected=s.tab==tab
-                    val tint=if(selected)Lime else Muted
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                        .background(if(selected)Lime.copy(.075f) else Color.Transparent)
-                        .clickable { keyboard?.hide();if(!selected)vm.navigate(tab) }.padding(vertical=8.dp),
-                        horizontalAlignment=Alignment.CenterHorizontally){
-                        Icon(icon,null,Modifier.size(21.dp),tint=tint)
-                        Text(if(tab==Tab.Skills)"Library" else tab.name,color=tint,fontSize=12.sp,lineHeight=18.sp,fontWeight=FontWeight.Medium)
-                    }
                 }
             }
         }
@@ -269,7 +305,17 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
             TextButton({vm.compress()},enabled=s.ready && !s.busy){Text("Compact context")}
             TextButton({vm.fresh()},enabled=s.ready && !s.busy){Text("Start fresh")}
         }
-        Text("Earlier messages stay on this phone. Fresh context starts a separate mobile session.",color=Muted,fontSize=14.sp)
+        Text("Fresh context starts a new Hermes session in the same timeline.",color=Muted,fontSize=14.sp)
+        if(!s.preview){
+            Text("Chat history",Modifier.padding(top=16.dp),color=Lime,fontWeight=FontWeight.Medium)
+            Text(s.archiveStatus,Modifier.padding(top=6.dp))
+            if(s.syncingHistory)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=6.dp))
+            Text("Keep Pocket open for the first sync. Scroll up in Chat to load older messages.",color=Muted,fontSize=14.sp)
+            Row{
+                TextButton({vm.retryHistory()},enabled=s.ready && !s.syncingHistory){Text("Sync history")}
+                Guide("chat-history","Pi setup")
+            }
+        }
         if(!s.preview){
             Text("Host settings",Modifier.padding(top=20.dp),color=Lime,fontWeight=FontWeight.Medium)
             Text("For accounts and provider credentials, use the Hermes Webapp directly. Keep SSH access for recovery.",color=Muted,fontSize=14.sp)
@@ -282,7 +328,7 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
         Spacer(Modifier.height(20.dp))
     }
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Forget this phone’s chat?")},
-        text={Text("Remove the login, local history and unsaved note edits. The Pi keeps its sessions and any running work.")},
+        text={Text("Remove the login, local messages, unsynced data and the link to this phone’s archive. Copies already on the Pi remain there. Re-pairing starts a new timeline.")},
         confirmButton={TextButton({confirm=false;vm.forget()}){Text("Forget",color=Amber)}},
         dismissButton={TextButton({confirm=false}){Text("Cancel")}})
 }

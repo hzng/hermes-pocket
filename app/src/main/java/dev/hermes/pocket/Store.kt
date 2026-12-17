@@ -12,21 +12,30 @@ import javax.crypto.spec.GCMParameterSpec
 
 // Only the IO dispatcher owns the database. One row is one visible exchange.
 // The pre-send row commits before WebSocket.send. No backup or host secrets.
-class Store(ctx:Context,name:String="pocket.db"):SQLiteOpenHelper(ctx,name,null,1) {
+class Store(ctx:Context,name:String="pocket.db"):SQLiteOpenHelper(ctx,name,null,2) {
+    private fun createTurns(db:SQLiteDatabase){
+        db.execSQL("CREATE TABLE turns(pos INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, body TEXT NOT NULL)")
+    }
     override fun onCreate(db:SQLiteDatabase) {
-        db.execSQL("CREATE TABLE turns(id TEXT UNIQUE NOT NULL, body TEXT NOT NULL)")
+        createTurns(db)
         db.execSQL("CREATE TABLE prefs(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
     }
-    override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int)=Unit
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){
+        // SQLiteOpenHelper wraps this in one transaction. Preserve the original
+        // bytes and order, assigning gapless positions that survive VACUUM.
+        db.execSQL("ALTER TABLE turns RENAME TO legacy_turns")
+        createTurns(db)
+        db.execSQL("INSERT INTO turns(id,body) SELECT id,body FROM legacy_turns ORDER BY rowid")
+        db.execSQL("DROP TABLE legacy_turns")
+        db.execSQL("INSERT OR REPLACE INTO prefs VALUES('history.compact','yes')")
+    }
     operator fun get(key:String):String = readableDatabase.rawQuery("SELECT v FROM prefs WHERE k=?", arrayOf(key)).use {
         if(it.moveToFirst()) it.getString(0) else ""
     }
     operator fun set(key:String,value:String) {
         writableDatabase.execSQL("INSERT OR REPLACE INTO prefs VALUES(?,?)",arrayOf(key,value))
     }
-    fun history()=readableDatabase.rawQuery("SELECT body FROM turns ORDER BY rowid",null).use {
-        buildList { while(it.moveToNext()) add(Turn.decode(it.getString(0))) }
-    }
+    fun history()=recent().turns
     fun put(t:Turn){
         val row=ContentValues().apply { put("id",t.id); put("body",t.encode()) }
         val db=writableDatabase

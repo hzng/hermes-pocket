@@ -107,7 +107,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val d=shelf.drafts.find{it.key==id}
     val base=d?.layout
     val initial=remember(id){selectedExchanges(history,target).flatMap{
-        if(it.answer.isBlank())listOf(it.id+"q") else listOf(it.id+"q",it.id+"a")
+        listOfNotNull(if(it.question.isNotBlank())it.id+"q" else null,if(it.answer.isNotBlank())it.id+"a" else null)
     }}
     var included by rememberSaveable(id){mutableStateOf(initial)}
     var expand by rememberSaveable(id){mutableStateOf(false)}
