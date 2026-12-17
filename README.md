@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.8/HermesPocket-v0.5.8.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.8" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.9/HermesPocket-v0.5.9.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.9" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.8/HermesPocket-v0.5.8.apk">Download APK</a></strong> · Android 8+ · 7.3 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.8">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.9/HermesPocket-v0.5.9.apk">Download APK</a></strong> · Android 8+ · 7.3 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.9">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 ## Sign in from Android
 
-Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.8** if you already installed Pocket Notes 1.2.
+Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.9** if you already installed Pocket Notes 1.2.
 
 1. **Pi** — Run `tailscale serve status` in your SSH terminal. Copy the HTTPS address ending in `.ts.net`. No address yet? Follow the [first-time setup](docs/remote-access.md#a-private-access-with-tailscale).
 2. **Android** — Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
@@ -32,7 +32,7 @@ Already connected? Install the APK over your current version. Keep your sign-in 
 ## What you can do
 
 - **[Images](docs/phone-guide.md#images-and-reasoning)** — Tap the picture icon, choose up to four images and send them with a question. The Pi needs image support through its model or vision tools.
-- **[Reasoning effort](docs/phone-guide.md#images-and-reasoning)** — Tap **Effort** beside the model to choose a level for this session. Use **Use profile default** to clear the override.
+- **[Reasoning effort](docs/phone-guide.md#images-and-reasoning)** lets you preview a level before you apply it to this chat. Tap the waveform beside the model. Choose **Default** to use your profile again.
 
 - **[Chat history](docs/phone-guide.md#chat-history)** syncs to your Pi and keeps the latest 100 messages on Android after verification. Scroll up to load older messages.
 - Tap **Chat ⌄** below the Hermes header for Chat, Library and Setup. Navigation starts collapsed.
@@ -121,7 +121,7 @@ Test the optional plugin on Linux with `python3 -B -m unittest discover -s pi`. 
 
 ## Interface and motion
 
-The app adapts twelve public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. The [component review](design/React-Bits-review.md) covers the full public source snapshot. [Mention Deck](https://reactbits.dev/micro/mention-deck), [Branched Menu](https://reactbits.dev/micro/branched-menu) and [Aero Shards](https://reactbits.dev/backgrounds/aero-shards) inspired the composer and vault. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
+The app adapts public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. The [component review](design/React-Bits-review.md) covers the full public source snapshot. [Mention Deck](https://reactbits.dev/micro/mention-deck), [Branched Menu](https://reactbits.dev/micro/branched-menu) and [Aero Shards](https://reactbits.dev/backgrounds/aero-shards) inspired the composer and vault. The effort picker adapts [Rubber Segment](https://reactbits.dev/micro/rubber-segment) and [Wake Slider](https://reactbits.dev/micro/wake-slider) with a native segmented control and a short waveform animation. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
 
 Output supports headings, simple numbered and bulleted lists, quotes, bold, inline code, copyable fenced code, and labeled web links. It is a Markdown subset. Unsupported syntax may appear literally. Source initials are local. Expanding sources shows destination hosts. Only following a link opens the browser. The working timer measures elapsed time on the phone since Send, including disconnection.
 

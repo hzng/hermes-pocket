@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.8 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.8/HermesPocket-v0.5.8.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.9 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.9/HermesPocket-v0.5.9.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -25,7 +25,9 @@ Pocket reads only selected images. It prepares a still JPEG up to 2,048 pixels o
 
 Thumbnails stay in memory for up to 12 recent image messages. After a restart the chat shows an image count. The Pocket history archive stores the count and message text, without image bytes or Pi file paths. Offline preview keeps the images on the phone.
 
-Tap **Effort** or the current level beside the model. Choose **Low** for quick questions, **Medium** for a balance or **High** for harder problems. Higher levels can take longer and use more tokens. The menu follows reported model options when available. Some providers limit or ignore the requested level. **Use profile default** clears this session’s override. Changing reasoning effort leaves the model and its tool access unchanged.
+Tap the **waveform** beside the model. Pick **Low** for quick questions, **Medium** for a balance or **High** for harder problems. The wave previews the selected level. Tap **Apply** to use it in this chat, or close the sheet to discard the preview. Tap **Default → Apply** to return to your profile setting. **Done** closes the sheet when nothing has changed.
+
+Higher effort can take longer and use more tokens. Pocket uses the levels the model reports when available. Some providers limit or ignore the requested level. Changing reasoning effort leaves the model and its tool access unchanged.
 
 Pocket uses the existing [Webapp image upload](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/web_routers/files.py#L799), [prompt attachments](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_ingress_media.py#L152) and [session reasoning control](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_setting_commands.py#L75).
 
@@ -115,8 +117,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.8/pocketnotes-v0.5.8.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.8.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.8.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.9/pocketnotes-v0.5.9.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.9.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.9.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).

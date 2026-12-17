@@ -312,10 +312,7 @@ class MainActivity:ComponentActivity() {
                         Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
                     }
                 }
-                TextButton({vm.reasoning()},enabled=idle,contentPadding=PaddingValues(horizontal=6.dp),
-                    modifier=Modifier.widthIn(max=90.dp).semantics {contentDescription="Reasoning effort"}){
-                    Text(if(s.changingEffort)"…" else effortLabel(s.effort),maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
+                EffortButton(s.effort,s.changingEffort,idle){ vm.reasoning() }
                 val stop=s.busy && last?.review==false
                 val enabled=if(stop) s.ready && last!!.admission.isNotEmpty() else idle && (draft.isNotBlank() || s.photos.isNotEmpty())
                 SubmitButton(stop,enabled) {
@@ -414,6 +411,10 @@ class MainActivity:ComponentActivity() {
 @Composable internal fun Library(panel:Panel,vm:Pocket,s:Screen){
     var filter by remember(panel.title){ mutableStateOf("") }
     ModalBottomSheet(onDismissRequest={vm.closePanel()},containerColor=Card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
+        if(panel.title==EFFORT_PANEL){
+            EffortPicker(panel,s.model,s.effort,s.preview,{vm.closePanel()}){ vm.chooseEffort(it) }
+            return@ModalBottomSheet
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal=22.dp)){
             Text(panel.title,fontSize=24.sp,fontWeight=FontWeight.SemiBold)
             Spacer(Modifier.height(14.dp))
@@ -429,17 +430,6 @@ class MainActivity:ComponentActivity() {
             } else if(panel.title=="Fresh context") {
                 Text(panel.note)
                 Button({vm.renew()},Modifier.padding(vertical=15.dp)){ Text("Start fresh") }
-            } else if(panel.title==EFFORT_PANEL){
-                Text(panel.note,color=Muted,fontSize=14.sp)
-                LazyColumn(contentPadding=PaddingValues(bottom=22.dp)){
-                    items(panel.items){item ->
-                        Column(Modifier.fillMaxWidth().clickable{vm.chooseEffort(item.value)}.padding(vertical=13.dp)){
-                            Text(item.title,color=if(item.value==s.effort)Lime else TextMain,fontWeight=FontWeight.SemiBold)
-                            Text(item.detail,color=Muted,fontSize=14.sp)
-                        }
-                        HorizontalDivider(color=Line)
-                    }
-                }
             } else if(panel.note.isNotEmpty()) SelectionContainer {
                 Text(panel.note,Modifier.verticalScroll(rememberScrollState()).padding(bottom=36.dp),color=Muted)
             } else {

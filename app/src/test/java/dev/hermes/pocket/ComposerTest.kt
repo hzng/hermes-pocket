@@ -14,10 +14,38 @@ class ComposerTest {
             "can_disable_reasoning" to false))
         val panel=effortMenu(options,"","","low")
         assertEquals(listOf("low","xhigh","reset"),panel.items.map{it.value})
-        assertTrue(panel.items.first().title.contains("✓"))
+        assertEquals("Low",panel.items.first().title)
         assertTrue(effortMenu(catalog(obj("reasoning" to false)),"","","").items.isEmpty())
         assertEquals(listOf("low","medium","high","reset"),effortMenu(null,"","","").items.map{it.value})
     }
+    @Test fun pickerOnlyAppliesExplicitChangesAvailableOnThisModel(){
+        val panel=effortMenu(null,"model","one","")
+        assertEquals("reset",effortChoice(""))
+        assertNull(panel.pendingEffort("","reset"))
+        assertNull(panel.pendingEffort("low","low"))
+        assertNull(panel.pendingEffort("low","ultra"))
+        assertEquals("high",panel.pendingEffort("low","high"))
+        assertEquals("reset",panel.pendingEffort("medium","reset"))
+        val unavailable=effortMenu(catalog(obj("reasoning" to false)),"","","high")
+        assertEquals(listOf("reset"),unavailable.items.map { it.value })
+        assertEquals("reset",unavailable.pendingEffort("high","reset"))
+        assertNull(unavailable.pendingEffort("high","medium"))
+    }
+
+    @Test fun segmentRowsKeepEveryChoiceInOrderAcrossFontSizes(){
+        val all=listOf("none","minimal","low","medium","high","xhigh","max","ultra")
+        for(n in 1..all.size){
+            val levels=all.take(n)
+            val items=effortMenu(catalog(obj("reasoning_efforts" to JSONArray(levels))),"","","").items
+            for(width in 1..4){
+                val rows=effortRows(items,width)
+                assertEquals(listOf("reset")+levels,rows.flatten().map { it.value })
+                assertTrue(rows.all { it.size in 1..width })
+                assertTrue(rows.first().size-rows.last().size<=1)
+            }
+        }
+    }
+
     @Test fun sessionMutationCanClearLevelWithoutEditingProfile(){
         val request=reasoningChange("mobile","reset",3,7)
         assertEquals("reasoning",request.str("operation"))

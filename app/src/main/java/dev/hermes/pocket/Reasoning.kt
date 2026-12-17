@@ -8,6 +8,24 @@ private val levelNames=linkedMapOf(
     "high" to "High", "xhigh" to "Extra high", "max" to "Max", "ultra" to "Ultra"
 )
 internal fun effortLabel(level:String)=levelNames[level] ?: "Effort"
+internal fun effortChoice(current:String)=current.ifBlank { "reset" }
+
+// Keep the current value separate from the preview. No API calls until Apply.
+internal fun Panel.pendingEffort(current:String,choice:String):String? =
+    choice.takeIf { title==EFFORT_PANEL && it!=effortChoice(current) && items.any { item -> item.value==it } }
+
+internal fun effortRows(items:List<Item>,capacity:Int):List<List<Item>> {
+    if(items.isEmpty()) return emptyList()
+    val ordered=items.sortedBy { it.value!="reset" }
+    val count=(items.size+capacity-1)/capacity
+    // Balance the last two tracks so there isn't a lone segment on a wide row.
+    return List(count) { i ->
+        val size=items.size/count
+        val extra=items.size%count
+        val start=i*size+minOf(i,extra)
+        ordered.subList(start,start+size+if(i<extra)1 else 0)
+    }
+}
 internal fun JSONObject.effectiveEffort()=str("reasoning_effort_wire").ifBlank { str("reasoning_effort") }
 
 internal fun effortMenu(options:JSONObject?,model:String,provider:String,current:String):Panel {
@@ -24,18 +42,22 @@ internal fun effortMenu(options:JSONObject?,model:String,provider:String,current
             (it!="none" || caps?.optBoolean("can_disable_reasoning",true)!=false) }
     val items=levels.map { level ->
         val detail=when(level){
-            "low","minimal" -> "Quick questions and everyday tasks"
-            "medium" -> "Balance speed and depth"
-            "none" -> "Request no extra reasoning"
-            else -> "Deeper analysis · may take longer and cost more"
+            "none" -> "Skip extra reasoning."
+            "minimal" -> "Quick lookups and simple edits."
+            "low" -> "Fast answers for everyday questions."
+            "medium" -> "A balance of speed and depth."
+            "high" -> "More time for complex problems."
+            "xhigh" -> "Deeper analysis for multi-step tasks."
+            "max" -> "Extensive reasoning for difficult tasks."
+            else -> "Most intensive reasoning for this model."
         }
-        Item(effortLabel(level)+(if(current==level)"  ✓" else ""),detail,level)
+        Item(effortLabel(level),detail,level)
     } + if(levels.isNotEmpty() || current.isNotEmpty())
-        listOf(Item("Use profile default","Remove this chat’s override","reset")) else emptyList()
+        listOf(Item("Default","Follow your Hermes profile.","reset")) else emptyList()
     val note=when {
         levels.isEmpty() -> "This model doesn’t advertise adjustable reasoning. Try another model."
-        caps==null -> "Model limits are unknown. Hermes may adjust or ignore the requested level."
-        else -> "Applies to this session only. The provider may limit the requested level."
+        declared==null -> "Limits unknown. Hermes may adjust or ignore this setting."
+        else -> ""
     }
     return Panel(EFFORT_PANEL,items,note)
 }
