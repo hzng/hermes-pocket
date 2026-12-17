@@ -3,7 +3,6 @@ package dev.hermes.pocket
 import android.util.Base64
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -36,12 +35,14 @@ fun selectLogin(route:Route, providers:JSONObject, pinned:String=""):String {
 }
 
 fun pairingOrigin(raw:String,route:Route):String {
-    val url=origin(raw)
+    val address=raw.trim()
+    val bareTailnet=Regex("(?i)[a-z0-9-]+[.][a-z0-9-]+[.]ts[.]net/?").matches(address)
+    val url=origin(if(bareTailnet)"https://$address" else address)
     val h=url.toHttpUrl().host.trimEnd('.')
     if(h=="localhost" || h.endsWith(".localhost") || h=="::1" || h=="0.0.0.0" || h.startsWith("127."))
         throw PairingProblem("That address points to this phone. Enter the Pi’s HTTPS address.")
     if(route==Route.Internet && (h.endsWith(".local") || h.endsWith(".ts.net") ||
-        Regex("""(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+""").matches(h)))
+        Regex("""(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+""").matches(h)))
         throw PairingProblem("This looks like a private address. Choose Private or enter your tunnel’s HTTPS address.")
     return url
 }
@@ -113,34 +114,12 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
             .addQueryParameter("provider",provider).addQueryParameter("state",state)
             .addQueryParameter("code_challenge",challenge).addQueryParameter("code_challenge_method","S256")
             .addQueryParameter("redirect_uri","$local/callback").build()
+        val page=db.assets.open("return.html").bufferedReader().use {it.readText()}
         browser(url.toString())
         val until=System.nanoTime()+180_000_000_000L
         while(System.nanoTime()<until) {
             socket.soTimeout=((until-System.nanoTime())/1_000_000L).toInt().coerceAtLeast(1)
-            val code=socket.accept().use { peer ->
-                peer.soTimeout=3500
-                val reader=peer.getInputStream().bufferedReader()
-                val first=reader.readLine().orEmpty()
-                // Consume the browser's headers before closing the loopback socket.
-                var remaining=32768
-                while(remaining>0) {
-                    val line=reader.readLine() ?: break
-                    if(line.isEmpty()) break
-                    remaining-=line.length+2
-                }
-                val path=first.substringAfter("GET ","").substringBefore(" ")
-                val callback=(local+path).toHttpUrlOrNull()
-                val code=callback?.takeIf { it.encodedPath=="/callback" && it.queryParameter("state")==state }?.queryParameter("code")
-                val status=if(code.isNullOrBlank()) "400 Bad Request" else "200 OK"
-                val message=if(code.isNullOrBlank()) "Invalid callback." else
-                    "Switch back to Hermes Pocket now using Android Recent apps. Keep Pocket open until you see Connected. You can close this tab."
-                // The browser may close this tab as soon as the redirect arrives.
-                // A broken response pipe must not discard a validated callback.
-                try {
-                    peer.getOutputStream().write(("HTTP/1.1 $status\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n$message").toByteArray())
-                } catch(_:IOException) { /* only the browser notice was lost */ }
-                code
-            }
+            val code=socket.accept().use { BrowserReturn.receive(it,state,page) }
             if(!code.isNullOrBlank()) {
                 socket.close()
                 beforeExchange()

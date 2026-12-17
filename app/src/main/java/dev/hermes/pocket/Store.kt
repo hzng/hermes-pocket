@@ -13,6 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 // Only the IO dispatcher owns the database. One row is one visible exchange.
 // The pre-send row commits before WebSocket.send. No backup or host secrets.
 class Store(ctx:Context,name:String="pocket.db"):SQLiteOpenHelper(ctx,name,null,2) {
+    internal val assets=ctx.applicationContext.assets
     private fun createTurns(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE turns(pos INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, body TEXT NOT NULL)")
     }

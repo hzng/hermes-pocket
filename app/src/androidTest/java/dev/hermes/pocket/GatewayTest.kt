@@ -105,7 +105,7 @@ class GatewayTest {
                     for(state in listOf("incorrect",url.queryParameter("state")!!)){
                         val socket=Socket(local.host,local.port)
                         val code=if(state=="incorrect") "must-ignore" else "right-code"
-                        socket.getOutputStream().write(("GET /callback?state=$state&code=$code HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").toByteArray())
+                        socket.getOutputStream().write(("GET /callback?state=$state&code=$code HTTP/1.1\r\nHost: 127.0.0.1:${local.port}\r\n\r\n").toByteArray())
                         kotlin.concurrent.thread { socket.use { it.getInputStream().readBytes() } }
                     }
                 }
@@ -420,9 +420,17 @@ class GatewayTest {
                 val state=url.queryParameter("state")
                 Socket(local.host,local.port).use { socket ->
                     socket.soTimeout=5000
-                    socket.getOutputStream().write(("GET /callback?state=$state&code=one-use HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").toByteArray())
+                    socket.getOutputStream().write(("GET /callback?state=$state&code=one-use HTTP/1.1\r\nHost: 127.0.0.1:${local.port}\r\n\r\n").toByteArray())
                     val notice=socket.getInputStream().bufferedReader().readText()
                     assertTrue(notice.contains("Recent apps"))
+                    assertTrue(notice.contains("Content-Type: text/html"))
+                    assertTrue(notice.contains("Cache-Control: no-store"))
+                    assertTrue(notice.contains("Referrer-Policy: no-referrer"))
+                    assertTrue(notice.contains("Content-Security-Policy: default-src 'none'"))
+                    assertTrue(notice.contains("Open Hermes Pocket"))
+                    assertTrue(notice.contains("history.replaceState"))
+                    assertFalse(notice.contains("__NONCE__"))
+                    assertFalse(notice.contains(state!!))
                     assertFalse(notice.contains("one-use"))
                 }
                 delay(400)

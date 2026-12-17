@@ -15,3 +15,20 @@ keystore.properties
 signing.properties
 .env
 .env.*
+# Local account, chat, vault and capture data
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.har
+*.pfx
+*.pyz
+*.pyc
+__pycache__/
+vault.path
+.hermes/
+.obsidian/
+secrets.properties
+credentials.json
+google-services.json
+*.hprof

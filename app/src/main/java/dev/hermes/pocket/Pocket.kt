@@ -256,13 +256,13 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
 
     fun pair(raw:String,selected:Route?=null)=runIO {
         if(s.login || s.preview) return@runIO
-        val route=if(s.host.isEmpty()) selected ?: Route.Internet else s.route
+        val route=if(s.host.isEmpty()) selected ?: Route.Private else s.route
         val host=try { pairingOrigin(raw,route) } catch(e:PairingProblem){
             s=s.copy(error=e.explanation)
             return@runIO
         } catch(_:IllegalArgumentException){ null }
         if(host==null || (s.host.isNotBlank() && host!=s.host)){
-            s=s.copy(error="Enter your Hermes HTTPS origin without a path.")
+            s=s.copy(error="Enter only the HTTPS address of your Hermes server. Remove any path or sign-in parameters.")
             return@runIO
         }
         disconnect()
@@ -270,7 +270,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         listener=server
         db["pairing"]="started"
         val pinned=db["provider"].ifEmpty { if(s.host.isNotBlank()) "basic" else "" }
-        s=s.copy(login=true,route=route,error="",status="Waiting for browser")
+        s=s.copy(login=true,route=route,error="",status="Checking sign-in options…")
         signInJob=viewModelScope.launch(Dispatchers.IO) {
             val result=runCatching { server.use {
                 network.signIn(host,server,route,pinned,beforeExchange={
@@ -284,7 +284,10 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                         if(listener!==server) throw CancellationException()
                         s=s.copy(status="Finishing sign-in…")
                     }
-                },browser=openBrowser)
+                },browser={address ->
+                    runIO {if(listener===server)s=s.copy(status="Finish in your browser, then tap Open Hermes Pocket.")}
+                    openBrowser(address)
+                })
             } }
             runIO {
                 if(listener!==server) return@runIO
@@ -308,7 +311,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                     s=s.copy(error=when(it){
                         is PairingProblem -> it.explanation
                         is SocketTimeoutException -> "Sign-in timed out. Start again and finish in the browser within three minutes."
-                        is Status -> "Gateway sign-in returned HTTP ${it.code}. Check the Webapp URL and sign-in settings."
+                        is Status -> if(it.invalidHost)"The Pi rejected this address. Check webapp.public_url on the Pi."
+                            else "Gateway sign-in returned HTTP ${it.code}. Check the Webapp URL and sign-in settings."
                         is java.io.IOException -> reason(it)
                         else -> "Couldn’t start sign-in. Check that the address opens the Hermes Webapp."
                     })

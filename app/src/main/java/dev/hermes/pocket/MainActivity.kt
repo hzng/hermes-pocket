@@ -126,7 +126,8 @@ class MainActivity:ComponentActivity() {
 }
 @Composable private fun Welcome(s:Screen,vm:Pocket){
     var url by rememberSaveable { mutableStateOf("") }
-    var route by rememberSaveable { mutableStateOf(Route.Internet) }
+    var route by rememberSaveable { mutableStateOf(Route.Private) }
+    val keyboard=LocalSoftwareKeyboardController.current
     var help by remember { mutableStateOf(false) }
     val mood=when { s.error.isNotEmpty()->Mood.Error; s.login->Mood.Thinking; url.isNotEmpty()->Mood.Curious; else->Mood.Idle }
     Column(Modifier.widthIn(max=490.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=18.dp),
@@ -138,13 +139,13 @@ class MainActivity:ComponentActivity() {
             Text("Your Hermes, on Wi-Fi or mobile data.",fontSize=16.sp,lineHeight=23.sp,color=Muted,textAlign=TextAlign.Center)
             Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(16.dp)).padding(4.dp)){
-                for(option in Route.entries){
+                for(option in listOf(Route.Private,Route.Internet)){
                     val selected=route==option
                     Box(Modifier.weight(1f).heightIn(min=46.dp).clip(RoundedCornerShape(13.dp))
                         .background(if(selected) Line else Color.Transparent)
                         .semantics { this.selected=selected }
                         .clickable(enabled=!s.login){route=option;vm.clearError()},contentAlignment=Alignment.Center){
-                        Text(if(option==Route.Internet)"Internet" else "Private",color=if(selected)Lime else Muted,
+                        Text(if(option==Route.Internet)"Internet" else "Private · Tailscale",color=if(selected)Lime else Muted,
                             fontSize=15.sp,fontWeight=FontWeight.SemiBold)
                     }
                 }
@@ -157,12 +158,13 @@ class MainActivity:ComponentActivity() {
                 singleLine=true,enabled=!s.login,cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=16.sp),
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri,autoCorrectEnabled=false),
                 decorationBox={ field -> Box { if(url.isBlank()) Text(if(route==Route.Internet)"https://hermes.example.com" else "https://your-pi.tailnet.ts.net",color=Muted); field() } })
-            Text(if(route==Route.Internet)"Use your Pi’s HTTPS tunnel with Nous or OIDC." else "Use Tailscale away from home, or a trusted LAN.",
+            Text(if(route==Route.Internet)"Use an HTTPS tunnel with Nous or OIDC. Disable password login on public hosts."
+                else "Paste the HTTPS address from tailscale serve status. Use your Hermes Webapp login in the browser.",
                 color=Muted,fontSize=13.sp,lineHeight=18.sp,modifier=Modifier.fillMaxWidth().padding(top=9.dp))
             if(s.login) Text(s.status,color=Lime,modifier=Modifier.padding(top=8.dp))
             if(s.error.isNotEmpty()) Text(s.error,color=Warning,modifier=Modifier.padding(top=8.dp))
             Spacer(Modifier.height(14.dp))
-            Button({ if(s.login) vm.cancelLogin() else vm.pair(url,route) },Modifier.fillMaxWidth().height(56.dp).starBorder(),shape=RoundedCornerShape(18.dp)){
+            Button({ keyboard?.hide();if(s.login) vm.cancelLogin() else vm.pair(url,route) },Modifier.fillMaxWidth().height(56.dp).starBorder(),shape=RoundedCornerShape(18.dp)){
                 Text(if(s.login)"Cancel sign-in" else "Connect to Hermes",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
                 Spacer(Modifier.width(10.dp))
                 Icon(if(s.login) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowForward,null,Modifier.size(20.dp))
@@ -176,8 +178,12 @@ class MainActivity:ComponentActivity() {
         Column(Modifier.verticalScroll(rememberScrollState())){
             Text(if(route==Route.Internet)
                 "1. Set up Nous or owner-only OIDC on the Pi and disable password sign-in.\n\n2. Point an outbound HTTPS tunnel at the local Hermes Webapp. Keep router ports closed."
-                else "1. Connect the Pi and phone to the same private Tailscale network.\n\n2. Enable authenticated Hermes Webapp access through Tailscale Serve.")
-            Text("\n3. Turn Wi-Fi off and open the HTTPS address in your browser. When sign-in works, enter that address here. Never enter localhost.")
+                else "1. Connect your phone and Pi to the same Tailscale network.\n\n2. On the Pi, run tailscale serve status. Copy the HTTPS address ending in .ts.net. If there’s no address yet, use the setup guide below.")
+            Text("\n3. Paste the address here and tap Connect to Hermes. Check the browser address before signing in.")
+            if(route==Route.Private)Text("\nFor a username and password, use the account set with hermes webapp password. Your Pi SSH password is separate.")
+            Text("\n4. Tap Open Hermes Pocket and wait for Connected. If needed, switch back through Android’s Recent apps.")
+            val open=LocalUriHandler.current
+            TextButton({open.openUri("https://github.com/hzng/hermes-pocket/blob/main/docs/remote-access.md")}){Text("Open setup guide ↗")}
             Text("\nYour login can run tools on the Pi. Only connect to a host you trust.",color=Muted)
         }
     },confirmButton={ TextButton({help=false}){ Text("Got it") } })

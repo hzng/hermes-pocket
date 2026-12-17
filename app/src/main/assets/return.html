@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101211">
+<title>Return to Hermes Pocket</title>
+<script nonce="__NONCE__">history.replaceState(null, '', '/return')</script>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px/1.5 system-ui,-apple-system,sans-serif;color:#f5f6f2;background:#101211}
+body{margin:0;display:grid;min-height:100vh;min-height:100svh;place-items:center;
+background:radial-gradient(ellipse at 50% 35%,#202c20 0,transparent 55%)}
+main{padding:32px 22px;text-align:center;width:min(100%,438px)}
+.brand{display:flex;align-items:center;justify-content:center;gap:9px;font-weight:620;font-size:17px;letter-spacing:-.5px}
+.pip{width:8px;height:8px;border-radius:50%;background:#c1fa90;box-shadow:0 0 14px #bfff8b64}
+.scene{display:block;margin:16px auto 12px;width:100%;height:clamp(130px,28svh,218px);overflow:visible}
+h1{margin:0 0 14px;font-size:clamp(30px,8vw,38px);line-height:1.1;font-weight:630;letter-spacing:-1.4px}
+p{margin:0 auto;max-width:315px;color:#b8c0ba;line-height:1.55;text-wrap:pretty}
+strong{color:#e5ede4;font-weight:550}
+a{margin:30px auto 22px;display:flex;align-items:center;justify-content:center;gap:13px;padding:16px;
+border-radius:18px;background:#bef88c;color:#162115;font-weight:650;text-decoration:none;letter-spacing:-.2px}
+a:active{background:#a3e975}
+a:focus-visible{outline:3px solid #fff;outline-offset:5px}
+.help{font-size:14px;max-width:290px;color:#a3aaa5}
+@media(prefers-reduced-motion:no-preference){
+#sprig{animation:appear .55s cubic-bezier(.23,1.35,.52,1) both;transform-origin:50% 52%}
+@keyframes appear{from{transform:translateY(8px) scale(.87);opacity:.45}to{transform:none;opacity:1}}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="brand"><span class="pip"></span>Hermes Pocket</div>
+<svg class="scene" viewBox="0 0 360 210" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="skin" x2=".25" y2="1"><stop stop-color="#dcffac"/><stop offset="1" stop-color="#a7e879"/></linearGradient>
+<linearGradient id="arc"><stop stop-color="#9589ff" stop-opacity="0"/><stop offset=".25" stop-color="#9589ff"/><stop offset=".6" stop-color="#65daca"/><stop offset="1" stop-color="#c5f68b" stop-opacity="0"/></linearGradient>
+<path id="line" d="M-30 64C65 65 108 196 244 119S356 48 399 53"/>
+<path id="star" d="M0 -10Q1 -1 9 0Q1 1 0 10Q-1 1 -9 0Q-1 -1 0 -10"/>
+</defs>
+<g fill="none" stroke="url(#arc)"><use href="#line"/><use href="#line" y="4" opacity=".6"/><use href="#line" y="9" opacity=".35"/><use href="#line" y="15" opacity=".2"/>
+<path d="M-28 148C97 162 116 21 235 99S345 112 395 98" opacity=".55"/>
+<path d="M-28 154C97 168 116 28 235 102S345 120 395 98" opacity=".35"/></g>
+<g fill="#c0f991"><use href="#star" x="279" y="49"/><use href="#star" x="77" y="131"/><circle cx="100" cy="40" r="2.8"/><circle cx="310" cy="146" r="2"/></g>
+<g id="sprig">
+<path fill="url(#skin)" d="M168 41C211 35 242 53 245 98C248 138 225 162 183 166C143 170 116 149 114 111C111 71 132 46 168 41Z"/>
+<g transform="rotate(-5 180 100)" fill="none" stroke="#152014" stroke-width="8" stroke-linecap="round"><path d="M155 104q6 -16 14 0M192 104q6 -16 14 0"/></g>
+<circle cx="228" cy="146" r="23" fill="#1b3021" stroke="#c4ff9e" stroke-width="2"/>
+<path d="M218 146l7 7 13 -14" fill="none" stroke="#c4ff9e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</g></svg>
+<h1>One last step</h1>
+<p>Pocket received your sign-in code. Return to the app and keep it open until you see <strong>Connected</strong>.</p>
+<a href="intent://return#Intent;scheme=hermespocket;package=dev.hermes.pocket;end">Open Hermes Pocket
+<svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7 -7 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></a>
+<p class="help">If the button doesn’t open Pocket, switch back using Android’s <strong>Recent apps</strong>.</p>
+</main>
+</body>
+</html>

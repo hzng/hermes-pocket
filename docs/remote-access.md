@@ -1,4 +1,32 @@
-# Reach Hermes from mobile data
+# Connect Hermes Pocket to your Pi
+
+## Sign in with an existing Pi
+
+If Pocket already says **Connected**, the update is complete. If you're setting up Tailscale for the first time, start with [Private access](#a-private-access-with-tailscale).
+
+1. **Computer → Pi**. Open a terminal and SSH into your Pi as the user who runs Hermes. Replace both example values in `ssh username@pi-address`. Run `tailscale serve status` on the Pi. Copy only the HTTPS address, for example `https://pi.example-tailnet.ts.net`. Leave out the words in parentheses. The local proxy address `127.0.0.1:9120` belongs to the Pi.
+2. **Android**. Connect Tailscale on the same private network. Open Pocket, keep **Private · Tailscale** selected and paste the HTTPS address. Tap **Connect to Hermes**. A browser opens on your phone.
+3. **Phone browser**. Check the hostname before entering a password. For the username and password form, use the account created with `hermes webapp password`. If you used `--username admin`, enter `admin`. Your SSH username can be different. Only use Nous credentials when you deliberately configured Nous sign-in and are on the expected provider page.
+4. **Phone browser → Pocket**. Tap **Open Hermes Pocket** on the **One last step** page. If prompted, allow Android to open Pocket. If the browser stays open, use Recent apps within 90 seconds. Keep Pocket open until **Connected** appears under Hermes.
+
+<p align="center">
+  <img src="welcome.png" width="31%" alt="Pocket with Private Tailscale selected">
+  <img src="return.png" width="31%" alt="One last step page with the Open Hermes Pocket button">
+</p>
+
+The return page is served on your phone. A temporary `127.0.0.1` address there is expected. Never share the browser address, sign-in code, a screenshot of the address bar or raw logs. Start pairing in Pocket each time you need to sign in.
+
+## Sign-in help
+
+| What you see | What to check |
+| --- | --- |
+| Can’t reach Hermes | Turn on Tailscale on Android. Open the Pi’s HTTPS address in your phone browser. If it also fails there, check `tailscale serve status` and `hermes webapp --status` on the Pi. |
+| Wrong password or forgot the username | On the Pi, run `hermes webapp password --username admin` to set a new Webapp password if you own this private instance. This changes the Webapp login. Start sign-in again from Pocket. |
+| HTTP 400 or rejected address | Compare the HTTPS address in Pocket, Tailscale Serve and `webapp.public_url`. Use the same origin without a path. See [Private access](#a-private-access-with-tailscale). |
+| The button doesn’t switch apps | Open Android Recent apps and select Pocket. If authentication expired or Android closed Pocket, start again from Pocket. Refreshing the return page cannot issue a new code. |
+| Signed in but chat stays offline | Check the [gateway and WebSocket connection](phone-guide.md#recover-access). Avoid clearing storage or forgetting the device. |
+
+## Choose a connection
 
 Pocket uses the existing [Hermes gateway](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/apps/docs/content/en/user-guide/desktop.md#open-it-from-your-phone-or-another-computer). The Pi must be online. Pick **one** route and use the same HTTPS address on both Wi-Fi and cellular.
 
@@ -41,7 +69,7 @@ Both routes reach the Webapp HTTP API and its live WebSocket. Neither requires W
    tailscale serve status
    ```
 
-5. Choose **Private** in Pocket and enter the exact HTTPS address Serve prints. Leave Tailscale connected on Android. Avoid Tailscale Funnel for this route, as it publishes a service to the Internet.
+5. [Sign in on Android](#sign-in-with-an-existing-pi). Leave Tailscale connected on Android. Avoid Tailscale Funnel for this route, as it publishes a service to the Internet.
 
 ## B. Internet access without an Android VPN
 
@@ -70,11 +98,11 @@ This option makes the Hermes sign-in page publicly reachable. A TLS-terminating 
 2. Tap **Connect to Hermes** in Pocket. Finish sign-in and return to the app. A temporary `127.0.0.1` browser redirect hands the sign-in code to the app on your phone. The chat WebSocket uses the Pi's HTTPS hostname.
 3. Send a harmless request such as asking Hermes to read a test note. Switch Wi-Fi on during the tool call. Expect one user bubble and one reply. Verify the admission and tool count on the Pi. If delivery is uncertain, use **Check again**. Never send the same task again while a prior action is unresolved.
 
-Existing v0.1.1 pairings keep their original host and login. If your saved URL already uses Tailscale, just connect Tailscale on both devices. For a different host, Pocket requires fresh pairing. **Forget this device** removes local history and credentials. It does not cancel running work or revoke the server login. Review pending tasks first and only use this if you accept losing this phone’s history.
+Existing pairings keep their original host and login. If your saved URL already uses Tailscale, just connect Tailscale on both devices. For a different host, Pocket requires fresh pairing. **Forget this device** removes local history and credentials. It does not cancel running work or revoke the server login. Review pending tasks first and only use this if you accept losing this phone’s history.
 
 ## If the browser says to return but you still see the pairing screen
 
-1. Switch to Pocket using Android Recent apps immediately. Keep the app open while it says **Finishing sign-in…**. With v0.2.1, Pocket waits for you to return before it exchanges the code on a fresh HTTPS connection. It waits up to 90 seconds. Hermes [expires the one-time code after 120 seconds](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/native_flow.py).
+1. Switch to Pocket using Android Recent apps immediately. Keep the app open while it says **Finishing sign-in…**. Pocket waits for you to return before it exchanges the code on a fresh HTTPS connection. It waits up to 90 seconds. Hermes [expires the one-time code after 120 seconds](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/dashboard_auth/native_flow.py).
 2. Look under **Hermes** for **Connected**. The empty chat says **What’s on your mind?**. If you see an error on the address screen, note the wording before trying again. Start any new sign-in in Pocket. Reloading a browser callback cannot create a new code.
 3. For an optional check on a default Pi installation, use the following command over SSH. It prints only event names.
 

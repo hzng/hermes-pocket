@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.1 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.1/HermesPocket-v0.5.1-debug.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private**.
+Install the [v0.5.2 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.2/HermesPocket-v0.5.2.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -37,7 +37,7 @@ Graph reads note bodies into memory on the phone and keeps a small cache of link
 
 ## Optimize Agent
 
-**On the Pi**, run the [Pocket Notes installer below](#connect-obsidian) once for v0.5.1, even if the vault already works. The installer keeps your selected vault, upgrades the plugin to 1.2.0 and installs the [pocket-optimizer skill](../pi/pocket-optimizer/SKILL.md) in the same Hermes profile. Leave the skill enabled. Keep the existing Tailscale address. You can still use chat and browse skills without the plugin.
+**On the Pi**, run the [Pocket Notes installer below](#connect-obsidian) if you haven’t installed Pocket Notes 1.2 yet. The installer is unchanged from v0.5.1. The installer keeps your selected vault, upgrades the plugin to 1.2.0 and installs the [pocket-optimizer skill](../pi/pocket-optimizer/SKILL.md) in the same Hermes profile. Leave the skill enabled. Keep the existing Tailscale address. You can still use chat and browse skills without the plugin.
 
 **On Android**, install the APK over your existing copy. Open **Library → Formats** and check for **Synced with Obsidian**. If the Pi was offline or you just upgraded the plugin, reconnect and tap **Sync**.
 
@@ -68,8 +68,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.1/pocketnotes-v0.5.1.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.1.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.1.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.2/pocketnotes-v0.5.2.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.2.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.2.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).
