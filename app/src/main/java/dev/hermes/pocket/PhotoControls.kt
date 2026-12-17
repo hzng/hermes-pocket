@@ -2,6 +2,7 @@ package dev.hermes.pocket
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -20,12 +21,27 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 
-@Composable internal fun PhotoPicker(vm:Pocket,enabled:Boolean){
-    val pick=rememberLauncherForActivityResult(PickVisualMedia()){uri -> if(uri!=null)vm.addPhoto(uri)}
-    IconButton({pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))},
-        enabled=enabled,modifier=Modifier.width(42.dp).semantics{contentDescription="Add image"}){
+@Composable internal fun PhotoPicker(vm:Pocket,remaining:Int,enabled:Boolean){
+    val pickMultiple=rememberLauncherForActivityResult(PickMultipleVisualMedia(MAX_PHOTOS),vm::addPhotos)
+    val pickSingle=rememberLauncherForActivityResult(PickVisualMedia()){uri ->
+        if(uri!=null)vm.addPhotos(listOf(uri))
+    }
+    val canPick=enabled && remaining>0
+    IconButton({
+        if(remaining==1){
+            pickSingle.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+        }else{
+            pickMultiple.launch(PickVisualMediaRequest.Builder()
+                .setMediaType(PickVisualMedia.ImageOnly)
+                .setMaxItems(remaining)
+                .setOrderedSelection(true)
+                .build())
+        }
+    },enabled=canPick,modifier=Modifier.width(42.dp).semantics{
+        contentDescription=if(remaining==1)"Add image" else "Add images"
+    }){
         Canvas(Modifier.size(21.dp)){
-            val color=if(enabled)Lime else Muted.copy(.45f)
+            val color=if(canPick)Lime else Muted.copy(.45f)
             val stroke=1.7.dp.toPx()
             val w=size.width
             drawRoundRect(color,cornerRadius=CornerRadius(4.dp.toPx()),style=Stroke(stroke))
@@ -53,7 +69,7 @@ import androidx.compose.ui.unit.*
     }
     Text(when{
         s.uploading -> "Uploading to Hermes…"
-        s.photoLoading -> "Preparing image…"
+        s.photoLoading -> "Preparing selected images…"
         s.preview -> "Offline preview · Images stay on this phone"
         else -> "Images go to Hermes on Send. Vision support depends on your setup."
     },Modifier.padding(start=6.dp,top=5.dp),color=Muted,fontSize=12.sp,lineHeight=16.sp)

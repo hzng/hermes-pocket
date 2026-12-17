@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.9 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.9/HermesPocket-v0.5.9.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.10 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.10/HermesPocket-v0.5.10.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -19,7 +19,7 @@ The [Android migration and paging code](../app/src/main/java/dev/hermes/pocket/T
 
 ## Images and reasoning
 
-Tap the picture icon at the left of the composer. Choose an image and repeat for up to four. Tap **×** to remove one. Type a question and tap **Send**. With no caption, Pocket asks Hermes to describe the images. Run slash commands separately.
+Tap the picture icon at the left of the composer. Select up to four photos in the Android picker and confirm to add them all to your draft. Tap **×** on any photo to remove it. Type a question and tap **Send**. With no caption, Pocket asks Hermes to describe the images. Run slash commands separately.
 
 Pocket reads only selected images. It prepares a still JPEG up to 2,048 pixels on the longest side and removes metadata. Choose an input under 24 MB. The prepared image must fit 4 MB. The app uploads it to the paired Hermes Webapp when you send. Your Pi and its configured vision provider may receive and retain the contents. Some models need a configured vision tool. If upload fails, Pocket keeps the selection for another attempt. A partially completed upload can leave a staged image on the Pi.
 
@@ -117,8 +117,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.9/pocketnotes-v0.5.9.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.9.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.9.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.10/pocketnotes-v0.5.10.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.10.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.10.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).

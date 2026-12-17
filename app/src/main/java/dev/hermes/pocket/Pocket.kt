@@ -592,18 +592,37 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(success) viewModelScope.launch(io){ delay(1750); if(s.last?.id==t.id) s=s.copy(success=false) }
     }
 
-    fun addPhoto(uri:Uri)=loadPhoto {readPhoto(getApplication<Application>().contentResolver,uri)}
-    internal fun loadPhoto(decode:()->ChatPhoto)=runIO {
-        if(s.photoLoading || s.uploading || s.photos.size>=MAX_PHOTOS)return@runIO
+    fun addPhotos(uris:List<Uri>){
+        loadPhotos(uris.distinct()) { uri -> readPhoto(getApplication<Application>().contentResolver,uri) }
+    }
+
+    private var photoBatch=0L
+
+    internal fun <T> loadPhotos(selection:List<T>,decode:(T)->ChatPhoto)=runIO {
+        val remaining=MAX_PHOTOS-s.photos.size
+        if(selection.isEmpty() || s.photoLoading || s.uploading || remaining<=0)return@runIO
+        val batch=++photoBatch
         val owner=s.host
         val preview=s.preview
+        // Android's document picker fallback can return more than the requested limit.
+        val accepted=selection.take(remaining)
         s=s.copy(photoLoading=true,error="")
-        val photo=runCatching {
-            withContext(Dispatchers.IO){decode()}
-        }.getOrNull()
-        if(owner!=s.host || preview!=s.preview || !s.photoLoading)return@runIO
-        s=if(photo==null)s.copy(photoLoading=false,error="Couldn’t read this image. Try a JPEG or PNG under 24 MB.")
-            else s.copy(photoLoading=false,photos=s.photos+photo)
+        // Decode sequentially to limit the number of full-size images in memory.
+        val photos=withContext(Dispatchers.IO){
+            accepted.mapNotNull { source ->
+                ensureActive()
+                try { decode(source) } catch(e:Exception) {
+                    if(e is CancellationException)throw e
+                    null
+                }
+            }
+        }
+        if(batch!=photoBatch || owner!=s.host || preview!=s.preview || !s.photoLoading)return@runIO
+        val error=buildList {
+            if(photos.size<accepted.size)add("Some images couldn’t be read. Try a JPEG or PNG under 24 MB.")
+            if(selection.size>accepted.size)add("Pocket can attach up to $MAX_PHOTOS images per message.")
+        }.joinToString(" ")
+        s=s.copy(photoLoading=false,photos=s.photos+photos,error=error)
     }
     fun removePhoto(photo:ChatPhoto)=runIO {
         if(!s.uploading)s=s.copy(photos=s.photos-photo)

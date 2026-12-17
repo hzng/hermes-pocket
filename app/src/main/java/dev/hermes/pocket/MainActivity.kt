@@ -298,7 +298,7 @@ class MainActivity:ComponentActivity() {
                 } })
             Row(verticalAlignment=Alignment.CenterVertically){
                 val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.photoLoading
-                PhotoPicker(vm,!s.uploading && !s.photoLoading && s.photos.size<MAX_PHOTOS && !draft.trimStart().startsWith("/"))
+                PhotoPicker(vm,MAX_PHOTOS-s.photos.size,!s.uploading && !s.photoLoading && !draft.trimStart().startsWith("/"))
                 IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=s.photos.isEmpty() && (draft.isEmpty() || draft.startsWith("/")),modifier=Modifier.width(38.dp).semantics { contentDescription="Slash commands" }){
                     Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
                 }

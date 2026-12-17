@@ -151,6 +151,7 @@ class GatewayTest {
         val sid="local-mobile"
         val submitCount=AtomicInteger()
         val uploads=AtomicInteger()
+        val photoCount=if(refusal==IMAGE_UPLOAD)1 else 3
         val mutations=AtomicInteger()
         val optimized=AtomicInteger()
         val saved=mutableListOf<String>()
@@ -170,13 +171,13 @@ class GatewayTest {
             override fun dispatch(request:RecordedRequest):MockResponse {
                 val path=request.requestUrl!!.encodedPath
                 if(photos && path==IMAGE_UPLOAD){
-                    uploads.incrementAndGet()
+                    val number=uploads.incrementAndGet()
                     val data=JSONObject(request.body.readUtf8())
                     if(request.method!="POST" || request.getHeader("Authorization")!="Bearer fake" ||
                         data.str("filename")!="photo.jpg" || !data.str("data_url").startsWith("data:image/jpeg;base64,/9j/"))
                         return MockResponse().setResponseCode(400)
                     if(refusal==IMAGE_UPLOAD)return MockResponse().setResponseCode(413)
-                    return MockResponse().setBody(obj("ok" to true,"path" to "/cache/images/test.jpg","mime_type" to "image/jpeg").toString())
+                    return MockResponse().setBody(obj("ok" to true,"path" to "/cache/images/photo-$number.jpg","mime_type" to "image/jpeg").toString())
                 }
                 if(features && request.getHeader("Authorization")=="Bearer fake"){
                     if(path=="/api/skills" && request.requestUrl!!.query==null)
@@ -279,9 +280,11 @@ class GatewayTest {
                                         submitCount.incrementAndGet()
                                         submission=params.getString("submission_id")
                                         // v1.0.3 gateway/session_ingress_media.py::admit_attachments
-                                        val photo=params.rows("attachments").singleOrNull()
-                                        if(photos && (photo?.str("path")!="/cache/images/test.jpg" ||
-                                            photo.str("mime")!="image/jpeg" || photo.length()!=2))return
+                                        val attachments=params.rows("attachments")
+                                        if(photos && (attachments.size!=photoCount || attachments.withIndex().any { (index,photo) ->
+                                            photo.str("path")!="/cache/images/photo-${index+1}.jpg" ||
+                                                photo.str("mime")!="image/jpeg" || photo.length()!=2
+                                        }))return
                                         if((!photos && params.has("attachments")) || refusal=="prompt.submit"){
                                             val fault=obj("code" to 4001,"message" to "invalid_params",
                                                 "data" to obj("reason" to "invalid_params"))
@@ -495,14 +498,24 @@ class GatewayTest {
                 return@runBlocking
             }
             if(photos){
-                first.loadPhoto {
+                val decoded=mutableListOf<Int>()
+                val selection=if(refusal==IMAGE_UPLOAD)listOf(0) else (0..4).toList()
+                first.loadPhotos(selection){ index ->
+                    decoded.add(index)
+                    require(index!=1) // One unreadable photo does not discard the rest of the batch.
                     val bitmap=android.graphics.Bitmap.createBitmap(2500,500,android.graphics.Bitmap.Config.ARGB_8888)
                     val bytes=java.io.ByteArrayOutputStream()
                     bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes)
+                    bitmap.recycle()
                     preparePhoto(bytes.toByteArray())
                 }
-                val selected=waitFor(first){it.photos.size==1}.photos.single()
-                assertEquals(180,selected.thumbnail.width)
+                val draft=waitFor(first){it.photos.size==photoCount}
+                assertTrue(draft.photos.all { it.thumbnail.width==180 })
+                assertEquals(selection.take(MAX_PHOTOS),decoded)
+                if(photoCount>1){
+                    assertTrue(draft.error.contains("couldn’t be read"))
+                    assertTrue(draft.error.contains("up to 4"))
+                }
                 assertEquals(0,uploads.get())
                 if(refusal==IMAGE_UPLOAD){
                     first.send("Keep my caption")
@@ -511,7 +524,7 @@ class GatewayTest {
                     assertTrue(failed.turns.isEmpty())
                     assertEquals(1,failed.photos.size)
                     assertEquals(0,submitCount.get())
-                    first.removePhoto(selected)
+                    first.removePhoto(draft.photos.single())
                     waitFor(first){it.photos.isEmpty()}
                     first.foreground(false)
                     waitFor(first){it.status=="Offline"}
@@ -550,9 +563,9 @@ class GatewayTest {
             val result=waitFor(second){it.last?.phase==Phase.Done}
             assertEquals("One result",result.turns.single().answer)
             if(photos){
-                assertEquals(1,uploads.get())
-                assertEquals(1,result.turns.single().photoCount)
-                assertFalse(result.turns.single().encode().contains("test.jpg"))
+                assertEquals(photoCount,uploads.get())
+                assertEquals(photoCount,result.turns.single().photoCount)
+                assertFalse(result.turns.single().encode().contains("/cache/images/"))
             }
             assertEquals(submission,result.turns.single().id)
             assertEquals(1,result.turns.single().tools.size)
