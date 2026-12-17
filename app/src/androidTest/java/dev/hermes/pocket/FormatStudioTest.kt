@@ -77,8 +77,14 @@ class FormatStudioTest {
         try{
             withTimeout(8000){
                 studio.load()
+                val local=studio.ui.value
+                val beforeSync=formatGroups(local.formats,local.drafts)
+                assertEquals(proposal.key,beforeSync.implemented.single().drafts.single().key)
+                assertTrue(beforeSync.drafts.isEmpty())
+                assertTrue(local.formats.isEmpty())
                 studio.connect("main")
                 val saved=studio.ui.first { it.status=="Synced with Obsidian" }
+                assertEquals(beforeSync,formatGroups(saved.formats,saved.drafts))
                 assertTrue(published)
                 assertTrue(saved.formats.isEmpty())
                 assertTrue(saved.drafts.single().layout!!.ready)
