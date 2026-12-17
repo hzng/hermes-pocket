@@ -11,8 +11,8 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 22
-        versionName = "0.5.13"
+        versionCode = 23
+        versionName = "0.5.14"
     }
     buildTypes {
         // Existing preview users need the same signing identity for in-place updates.

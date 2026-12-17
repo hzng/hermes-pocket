@@ -127,7 +127,14 @@ class FormatStudioTest {
     }
 
     @Test fun existingTransitDraftSurvivesCatalogUpdateAndIndependentRemoval() =
-        verifyUpgrade(Transit.example().copy(missing=Transit.capabilities),"v0.5.3")
+        verifyUpgrade(Transit.example().copy(missing=listOf(
+            "Read trip notes, schedule caveats, fallback options, and timetable links in a separate section after the timeline."
+        )),"v0.5.3")
+
+    @Test fun inlineTransitDraftSurvivesUpgradeAndAwaitsApproval() =
+        verifyUpgrade(Transit.example().copy(missing=listOf(
+            "Read each leg’s notes, schedule caveats, and alternatives directly beneath that leg in the timeline before moving to the next leg, rather than in a separate section at the end."
+        )),"v0.5.13")
 
     @Test fun flightDraftSurvivesUpgradeAndAwaitsApproval() =
         verifyUpgrade(Flights.example().copy(missing=listOf(Flights.capability)),"v0.5.5")

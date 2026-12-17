@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,21 +23,25 @@ import androidx.compose.ui.unit.sp
 
 // Stepper rail and Tear Ticket perforations drawn with the card. No frame loop.
 @Composable internal fun TransitTimeline(rows:List<Values>) {
-    val (alternatives,legs) = remember(rows) { rows.partition(Transit::isAlternative) }
+    val legs = remember(rows) { Transit.groupLegs(rows) }
     var limit by rememberSaveable(rows.hashCode()) { mutableIntStateOf(4) }
     val visible = legs.take(limit)
-    val notes = legs.filter { row -> listOf("fallback","note","status","source").any { !row[it].isNullOrBlank() } }
     Column(Modifier.fillMaxWidth()) {
-        val start = legs.firstOrNull()?.get("from")
-        val end = legs.lastOrNull()?.get("to")
+        val start = legs.firstOrNull()?.ticket?.get("from")
+        val end = legs.lastOrNull()?.ticket?.get("to")
         if (!start.isNullOrBlank() && !end.isNullOrBlank()) {
             Text("$start → $end",fontSize=21.sp,lineHeight=26.sp,fontWeight=FontWeight.SemiBold)
             Spacer(Modifier.height(14.dp))
         }
-        visible.forEachIndexed { i,row ->
+        visible.forEachIndexed { i,leg ->
+            val row = leg.ticket
+            if (row == null) {
+                leg.alternatives.forEach { Alternative(it) }
+                return@forEachIndexed
+            }
             val first = i==0
             val last = i==legs.lastIndex
-            Box(Modifier.fillMaxWidth().drawBehind {
+            Column(Modifier.fillMaxWidth().drawBehind {
                 val x=8.dp.toPx()
                 val y=26.dp.toPx()
                 drawLine(Lime.copy(.45f),Offset(x,if(first)y else 0f),
@@ -43,28 +50,11 @@ import androidx.compose.ui.unit.sp
                 if(!last)drawCircle(Page,3.dp.toPx(),Offset(x,y))
             }.padding(start=24.dp,bottom=if(last)0.dp else 18.dp)) {
                 Ticket(row)
+                Details(row)
+                leg.alternatives.forEach { Alternative(it) }
             }
         }
         if(limit<legs.size) TextButton({limit+=4}) { Text("Show more legs  ·  "+(legs.size-limit)+" left") }
-        if(notes.isNotEmpty() || alternatives.isNotEmpty()){
-            HorizontalDivider(Modifier.padding(top=18.dp,bottom=10.dp),color=Line)
-            Text("Trip notes & alternatives",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-            alternatives.forEach { row ->
-                val detail = listOf("leg","mode","service","from","departure","to","arrival","boarding")
-                    .mapNotNull { row[it]?.takeIf(String::isNotBlank) }.joinToString(" · ")
-                Backup("Alternative",detail)
-                row["fallback"]?.takeIf(String::isNotBlank)?.let { Backup("Backup",it) }
-                Details(row)
-            }
-            notes.forEach { row ->
-                val label = route(row).ifBlank { row.getValue("leg") }
-                row["fallback"]?.takeIf(String::isNotBlank)?.let { Backup("Backup for $label",it) }
-                if(listOf("note","status","source").any { !row[it].isNullOrBlank() }){
-                    Text(label,Modifier.padding(top=12.dp),color=Lime,fontSize=13.sp,fontWeight=FontWeight.Medium)
-                    Details(row)
-                }
-            }
-        }
     }
 }
 
@@ -118,19 +108,33 @@ private fun route(row:Values) = listOfNotNull(row["mode"],row["service"])
     }
 }
 
-@Composable private fun Backup(title:String,value:String){
+@Composable private fun Alternative(row:Values){
+    val detail = listOf("leg","mode","service","from","departure","to","arrival","boarding")
+        .mapNotNull { row[it]?.takeIf(String::isNotBlank) }.joinToString(" · ")
+    Backup(detail)
+    Details(row)
+}
+
+@Composable private fun Backup(value:String){
     Column(Modifier.fillMaxWidth().padding(top=10.dp).background(Lime.copy(.08f),RoundedCornerShape(14.dp)).padding(12.dp)){
-        Text(title,color=Lime,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
+        Text("Alternative",color=Lime,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
         Text(value,fontSize=15.sp,lineHeight=21.sp)
     }
 }
 
 @Composable private fun Details(row:Values){
     for(key in listOf("note","status")){
-        row[key]?.takeIf(String::isNotBlank)?.let {
-            Text(it,Modifier.padding(top=4.dp),fontSize=15.sp,lineHeight=21.sp,color=if(key=="status")Muted else LocalContentColor.current)
+        row[key]?.takeIf(String::isNotBlank)?.let { value ->
+            val schedule = key == "status"
+            Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Icon(if(schedule) Icons.Default.DateRange else Icons.Default.Info,
+                    if(schedule) "Schedule status" else "Trip note",
+                    Modifier.padding(top=2.dp).size(17.dp),tint=if(schedule) Lime else Muted)
+                Text(value,fontSize=15.sp,lineHeight=21.sp)
+            }
         }
     }
+    row["fallback"]?.takeIf(String::isNotBlank)?.let { Backup(it) }
     row["source"]?.takeIf(String::isNotBlank)?.let { TripLink("View timetable",it) }
 }
 

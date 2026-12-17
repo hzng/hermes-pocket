@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.13 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.13/HermesPocket-v0.5.13.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.14 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.14/HermesPocket-v0.5.14.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -69,9 +69,11 @@ Graph reads note bodies into memory on the phone and keeps a small cache of link
 
 ### Transit timeline
 
-For a saved `travel.transit.timeline.v1` draft, check the ticket preview and tap **Apply format**. Pocket recognizes the original ticket, timeline and trip notes requests locally. If another feature is still missing, the draft stays available for review. An update never turns on a draft automatically.
+Open **Library → Formats → Implemented** and find `travel.transit.timeline.v1`. Open the draft marked **Needs approval**, check the ticket preview and tap **Apply format**. An update never turns on a draft automatically. Already approved timelines use the new ticket layout immediately.
 
-Ask for an itinerary with timed legs, transfers or a scheduled arrival. Each ticket shows the available route, stops and times. Tap the boarding stop for directions. **Show more legs** reveals longer itineraries. Each planned leg has its own row. Hermes should put backup departures in that row’s `fallback` field. The notes section groups alternatives, caveats and timetable links below the tickets. Check the operator’s timetable before you travel.
+Ask for an itinerary with timed legs, transfers or a scheduled arrival. Each ticket shows the available route, stops and times. Tap the boarding stop for directions. Read the trip note, schedule caveat and **Alternative** directly below that ticket. Tap **View timetable** to check the operator’s schedule. **Show more legs** reveals another four tickets with their details.
+
+Hermes should put backup departures in the affected leg’s `fallback` field. For older replies with separate backup rows, Pocket looks for a single matching pair of stops. Otherwise it uses the preceding leg, or the first leg for a leading backup. Check the stops if a route appears more than once.
 
 To try a fictional example without a server, use offline preview, hold a message, choose **Optimize Agent**, enter **timeline** and tap **Create preview**. Offline preview changes are temporary.
 
@@ -121,8 +123,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.13/pocketnotes-v0.5.13.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.13.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.13.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.14/pocketnotes-v0.5.14.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.14.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.14.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).
