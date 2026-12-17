@@ -174,7 +174,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         if(code!=null){
                             Text("Draft $code",fontFamily=FontFamily.Monospace,color=Lime,fontSize=14.sp)
                             if(base!=null)Text(base.id,fontFamily=FontFamily.Monospace,color=Muted,fontSize=13.sp)
-                        }else Text(if(shelf.demo)"Offline sample · Try “timeline” or “places”" else "Separate Hermes session",color=Lime)
+                        }else Text(if(shelf.demo)"Offline sample · Try “flights”, “timeline” or “places”" else "Separate Hermes session",color=Lime)
                         if(!shelf.online){
                             Text(shelf.status.ifBlank{"Offline. Requests wait for the Pi."},color=Muted)
                             Guide("optimize-agent","Pi setup instructions")

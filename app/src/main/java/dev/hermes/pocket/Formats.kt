@@ -21,7 +21,7 @@ internal object Components {
         "components" to JSONArray(kinds.keys.map {kind -> obj("id" to kind,"version" to 1,
             "value" to "string","maxLength" to 2048,"action" to when(kind){
                 "link"->"open https";"directions"->"open maps";"check"->"toggle locally";else->"display"
-            })}).put(Transit.component())).toString()
+            })}).put(Transit.component()).put(Flights.component())).toString()
     val hash = hashText(catalog)
 }
 
@@ -39,12 +39,16 @@ internal data class Format(
     val own:List<Field>, val fields:List<Field>, val sample:List<Values>,
     val missing:List<String>, val revision:String = "", val enabled:Boolean=true
 ) {
-    val gaps get() = (if (Transit.matches(this)) missing.filterNot(Transit::supports) else missing)
-        .plus(fields.map { it.kind }.filterNot { it in Components.kinds }).distinct()
+    val gaps get() = when {
+        Transit.matches(this) -> missing.filterNot(Transit::supports)
+        Flights.matches(this) -> missing.filterNot(Flights::supports)
+        else -> missing
+    }.plus(fields.map { it.kind }.filterNot { it in Components.kinds }).distinct()
     val ready get() = gaps.isEmpty() && fields.size in 1..12 && fields.count { it.kind=="title" }==1 &&
         sample.isNotEmpty() && sample.all { validRow(it) } && rule.isNotBlank()
     fun validRow(row:Values):Boolean {
-        if (Transit.matches(this) && row.keys.any { key -> fields.none { it.key == key } }) return false
+        if (id==Flights.id && !Flights.matches(this)) return false
+        if ((Transit.matches(this) || id==Flights.id) && row.keys.any { key -> fields.none { it.key == key } }) return false
         return fields.all { f ->
             val value=row[f.key].orEmpty()
             when {
@@ -68,6 +72,7 @@ internal data class Format(
         it.key to (it.kind+if(it.required || it.kind=="title")"!" else "")
     })).apply {
         if (Transit.matches(this@Format)) put("usage", Transit.rowsHint)
+        if (Flights.matches(this@Format)) put("usage", Flights.usage)
     }
     // Build from the resolved fields, including optional keys absent from the
     // first sample. Never copy the user's sample values or chat into the prompt.
@@ -140,7 +145,7 @@ internal data class Format(
     }
 }
 
-internal fun readRows(o:JSONObject,key:String,limit:Int):List<Values>{
+internal fun readRows(o:JSONObject,key:String,limit:Int,stringsOnly:Boolean=false):List<Values>{
     val array=o.getJSONArray(key)
     require(array.length() in 1..limit)
     return List(array.length()){i ->
@@ -148,7 +153,7 @@ internal fun readRows(o:JSONObject,key:String,limit:Int):List<Values>{
         require(row.length()<=24)
         row.keys().asSequence().associateWith { k ->
             val value=row.get(k)
-            require(value is String || value is Number || value is Boolean || value==JSONObject.NULL)
+            require(value is String || value==JSONObject.NULL || (!stringsOnly && (value is Number || value is Boolean)))
             (if(row.isNull(k))"" else value.toString()).also{require(it.length<=2048)}
         }
     }
@@ -215,7 +220,7 @@ internal fun renderReply(answer:String,formats:Map<String,Format>,streaming:Bool
     return runCatching {
         val data=JSONObject(block.removeSuffix("```").trim())
         val format=formats[data.str("id")] ?: return plain
-        val rows=readRows(data,"rows",40)
+        val rows=readRows(data,"rows",40,stringsOnly=format.id==Flights.id)
         if(!format.enabled || !format.ready || !rows.all(format::validRow)) return plain
         val copy=fallback.ifBlank { rows.joinToString("\n") {it.values.joinToString(" · ")} }
         Rendered(copy,format,rows)

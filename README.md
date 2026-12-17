@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.5/HermesPocket-v0.5.5.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.5" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.6/HermesPocket-v0.5.6.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.6" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.5/HermesPocket-v0.5.5.apk">Download APK</a></strong> · Android 8+ · 7.3 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.5">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.6/HermesPocket-v0.5.6.apk">Download APK</a></strong> · Android 8+ · 7.3 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.6">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 ## Sign in from Android
 
-Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.5** if you already installed Pocket Notes 1.2.
+Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.6** if you already installed Pocket Notes 1.2.
 
 1. **Pi** — Run `tailscale serve status` in your SSH terminal. Copy the HTTPS address ending in `.ts.net`. No address yet? Follow the [first-time setup](docs/remote-access.md#a-private-access-with-tailscale).
 2. **Android** — Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
@@ -40,6 +40,7 @@ Already connected? Install the APK over your current version. Keep your sign-in 
 - When a draft needs a new component, review **Hermes output format** and **Prompt**. Tap **Copy Codex prompt** to get the identifier, example fields and design instructions in one copy.
 - **Library → Formats** groups versions by format ID. Supported drafts move to **Implemented** automatically. Check the draft code, then tap **Needs approval** to preview and apply it. Remove a format or draft separately, or restore an earlier copy from Obsidian.
 - **[Transit timeline](docs/phone-guide.md#transit-timeline)** groups routes, stops and times into tickets, with alternatives, caveats and timetable links below. Try “timeline” in Optimize Agent in offline preview.
+- **[Flight comparison](docs/phone-guide.md#flight-comparison)** lists one flight per row. Swipe to see arrival details while the flight number stays pinned. Try “flights” in Optimize Agent in offline preview.
 - Tap the **mascot in Chat** to open **Vault**. Browse the folder tree, explore note links in Graph, or edit Markdown with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable vault access. The earlier plugin still supports vault browsing.
 - **Setup** shows version and profile, checks the provider and runtime, separates available models from connected apps, and lets you set the profile default with confirmation.
 - **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Approval alerts** watch active requests for up to 30 minutes while the app stays alive and connected.

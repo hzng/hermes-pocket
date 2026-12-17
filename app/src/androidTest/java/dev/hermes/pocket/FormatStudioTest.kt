@@ -54,11 +54,17 @@ class FormatStudioTest {
         }
     }
 
-    @Test fun existingTransitDraftSurvivesCatalogUpdateAndIndependentRemoval() = runBlocking {
+    @Test fun existingTransitDraftSurvivesCatalogUpdateAndIndependentRemoval() =
+        verifyUpgrade(Transit.example().copy(missing=Transit.capabilities),"v0.5.3")
+
+    @Test fun flightDraftSurvivesUpgradeAndAwaitsApproval() =
+        verifyUpgrade(Flights.example().copy(missing=listOf(Flights.capability)),"v0.5.5")
+
+    private fun verifyUpgrade(layout:Format,oldCatalog:String) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val name="transit-${newId()}.db"
         val db=Store(app,name)
-        val proposal=Proposal(layout=Transit.example().copy(missing=Transit.capabilities),catalogHash="v0.5.3")
+        val proposal=Proposal(layout=layout,catalogHash=oldCatalog)
         db.saveLibrary(Shelf(drafts=listOf(proposal)).encode())
         var published=false
         val studio=FormatStudio(db,this){method,p ->
@@ -66,7 +72,7 @@ class FormatStudioTest {
             when(p.str("op")){
                 "check" -> obj("missing" to true)
                 "publish" -> {
-                    assertTrue(p.str("catalog").contains(Transit.id))
+                    assertTrue(p.str("catalog").contains(layout.id))
                     published=true
                     obj("hash" to hashText(p.str("catalog")))
                 }
@@ -90,14 +96,14 @@ class FormatStudioTest {
                 assertTrue(saved.drafts.single().layout!!.ready)
                 assertEquals(proposal.revision,saved.drafts.single().revision)
                 studio.disconnect()
-                studio.apply(proposal.key,Transit.rule,"",proposal.revision)
-                val active=studio.ui.first { it.formats.containsKey(Transit.id) }.formats.getValue(Transit.id)
+                studio.apply(proposal.key,layout.rule,"",proposal.revision)
+                val active=studio.ui.first { it.formats.containsKey(layout.id) }.formats.getValue(layout.id)
                 studio.revise("second",active)
                 val second=studio.ui.first { it.drafts.isNotEmpty() }.drafts.single()
                 studio.discard("second",second.revision)
                 studio.ui.first { it.drafts.isEmpty() }
                 studio.load()
-                assertEquals(active,studio.ui.value.formats[Transit.id])
+                assertEquals(active,studio.ui.value.formats[layout.id])
                 studio.remove(active.id,active.revision)
                 studio.ui.first { it.formats.isEmpty() }
                 studio.load()

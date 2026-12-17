@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.5 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.5/HermesPocket-v0.5.5.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.6 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.6/HermesPocket-v0.5.6.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -57,6 +57,14 @@ Ask for an itinerary with timed legs, transfers or a scheduled arrival. Each tic
 
 To try a fictional example without a server, use offline preview, hold a message, choose **Optimize Agent**, enter **timeline** and tap **Create preview**. Offline preview changes are temporary.
 
+### Flight comparison
+
+In **Library → Formats → Implemented**, find `travel.flights.table.v1` and tap **Needs approval**. Check the sample table, leave the feedback box empty and tap **Apply format**. A draft with additional unsupported requests remains under **Drafts**.
+
+Ask Hermes to compare flights in a table. Swipe sideways or tap **Show arrivals** to see expected times and statuses. The flight number stays visible. A dash marks missing data. Use **Next** for more than four flights and **Show original** to read the Markdown reply. The table displays information supplied by Hermes and does not monitor live flights.
+
+For a fictional example, enter **flights** in Optimize Agent in offline preview.
+
 ### Manage formats
 
 **Library → Formats** groups cards by the full format ID, such as `travel.transit.timeline.v1`. Each draft also has its own short code at the top of the card and in the editor. You can distinguish several drafts for the same format even when their titles match.
@@ -87,8 +95,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.5/pocketnotes-v0.5.5.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.5.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.5.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.6/pocketnotes-v0.5.6.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.6.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.6.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).

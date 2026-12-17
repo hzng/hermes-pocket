@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.sp
 // A static spotlight in the corner replaces a continuously animated shader.
 // Only the current page of cards is composed, including in preview.
 @Composable internal fun FormatCards(layout:Format,rows:List<Values>){
+    if (Flights.matches(layout)) {
+        FlightTable(rows)
+        return
+    }
     if (Transit.matches(layout)) {
         TransitTimeline(rows)
         return

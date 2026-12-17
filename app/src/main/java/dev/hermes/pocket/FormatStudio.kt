@@ -179,7 +179,11 @@ internal class FormatStudio(
         val current=existing ?: Proposal(key=key,layout=base)
         if(current.pending!=null)return@action
         if(shelf.demo){
-            val sample=current.layout ?: if (message.contains("timeline",true)) Transit.example() else demoFormat()
+            val sample=current.layout ?: when {
+                message.contains("flight",true) -> Flights.example()
+                message.contains("timeline",true) -> Transit.example()
+                else -> demoFormat()
+            }
             val next=if(message.contains("interactive map",true))sample.copy(missing=listOf("Interactive map of all destinations"))
                 else sample.copy(rule=if(current.layout==null)sample.rule else message.take(600))
             save(shelf.updated(current.copy(layout=next,feedback=current.feedback+message)))
