@@ -8,13 +8,15 @@ internal data class Proposal(
     val layout:Format?=null,val feedback:List<String> = emptyList(),
     val pending:Turn?=null,val needsSession:Boolean=false,
     val problem:String="",val source:String="",val version:String="",
-    val revision:String=newId(),val catalogHash:String=Components.hash
+    val revision:String=newId(),val catalogHash:String=Components.hash,
+    val separate:Boolean=false
 ){
     val name get()=layout?.title ?: source.removeSuffix(".md").ifBlank { "New format" }
     fun json(local:Boolean)=obj(
         "key" to key,"layout" to layout?.json(),"revision" to revision,
         "source" to source,"version" to version,"catalog" to catalogHash
     ).apply {
+        if(separate)put("separate",true)
         if(local){
             put("session",session)
             put("request",request)
@@ -32,7 +34,8 @@ internal data class Proposal(
             request=if(local)o.str("request") else newId(),
             feedback=if(local)o.strings("feedback") else emptyList(),
             pending=if(local)o.str("pending").takeIf{it.isNotBlank()}?.let(Turn::decode) else null,
-            needsSession=local && o.optBoolean("needsSession"),problem=if(local)o.str("problem") else ""
+            needsSession=local && o.optBoolean("needsSession"),problem=if(local)o.str("problem") else "",
+            separate=o.optBoolean("separate",false)
         )
     }
 }
@@ -129,11 +132,17 @@ internal fun parseObject(body:String):JSONObject {
     return JSONObject(raw)
 }
 
-internal fun optimizerInput(message:String,context:List<Turn>,base:Format?,formats:Map<String,Format>):String{
+internal fun optimizerInput(message:String,context:List<Turn>,base:Format?,formats:Map<String,Format>,
+                            separate:Boolean=false):String{
     val examples=context.map {t ->
         obj("question" to t.question.take(2500),"reply" to renderReply(t.answer,formats).text.take(5000))
     }
-    return "Propose a Pocket format using your skill. Return JSON only. " +
+    val direction=when {
+        base!=null -> "Refine the supplied draft. Keep its exact id. "
+        separate -> "Create a new independent format with an id unused in the library. "
+        else -> ""
+    }
+    return "Propose a Pocket format using your skill. Return JSON only. " + direction +
         "Even if a UI interaction is missing, declare all data fields it needs using supported field kinds. " +
         "Give each value its own key, use one row per item and describe the missing interaction in missing.\n"+obj(
         "catalog" to JSONObject(Components.catalog),

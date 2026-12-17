@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.11 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.11/HermesPocket-v0.5.11.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.12 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.12/HermesPocket-v0.5.12.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -59,12 +59,12 @@ Graph reads note bodies into memory on the phone and keeps a small cache of link
 
 **On Android**, install the APK over your existing copy. Open **Library → Formats** and check for **Synced with Obsidian**. If the Pi was offline or you just upgraded the plugin, reconnect and tap **Sync**.
 
-1. Hold a message. Choose **Copy message** for the original readable text or **Optimize Agent** to start a draft.
+1. Hold a message and tap **Optimize Agent**. For a formatted reply, Pocket shows its name and ID. Choose **Edit existing format** to revise that format in a draft or **Create new format** for a separate design. Plain messages open a blank draft directly.
 2. Tap **Review context** to choose what Hermes receives. Pocket initially selects that exchange and the previous three. You can include up to 24 individual messages from your timeline. Long excerpts are limited to the first 2,500 characters of each question and 5,000 of each answer.
-3. Describe a change, for example “Give each destination a card with the opening time and a Directions button.” Tap **Create preview**. Pocket opens a separate Hermes session. You can close it while it works and return through **Library → Formats**. **Check request** looks up a pending submission after a disconnect.
+3. Describe a change, for example “Give each destination a card with the opening time and a Directions button.” Tap **Create preview** for a new format or **Refine** for an edit. Pocket opens a separate Hermes session. You can close it while it works and return through **Library → Formats**. **Check request** looks up a pending submission after a disconnect.
 4. Check the sample data, choose a parent category and edit the matching rule. Type feedback and tap **Refine** for another version. **Apply format** saves the approved version on this phone. An updated parent flows through to compatible children. If a child needs different sample data or fields, its previous version stays live and a draft appears.
 5. Ask for a new recommendation. Hermes chooses the matching format from the approved rules sent with your question. Pocket renders up to 40 items in groups of four and offers **Show original**. Invalid or missing data falls back to text. Matching depends on the model. Checkboxes are temporary controls within the displayed reply.
-6. If you see **Needs an app update**, check **Hermes output format** for the identifier and the fields Hermes will send. The example uses placeholders. Review **Prompt**, including the matching rule and requested behavior, for any personal details. Tap **Copy Codex prompt** and paste it into Codex. It includes the same example and asks Codex to use the [React Bits skill](https://terminalskills.io/skills/react-bits) to design the native Android component, test it and publish an updated APK. Only Codex needs the design skill.
+6. If you see **Needs an app update**, check **Hermes output format** for the identifier and fields. Under **Prompt**, check **Include setup context for a new Codex session** to add the repository, UI conventions, integration files, tests and release instructions. Leave it unchecked for the shorter prompt. Review the visible prompt for personal details, tap **Copy Codex prompt** and paste it into Codex. Both versions use placeholder values and ask Codex to use the [React Bits skill](https://terminalskills.io/skills/react-bits).
 7. Install the updated APK and open **Library → Formats**. Pocket automatically groups supported drafts under **Implemented**, even before you reconnect. Tap **Needs approval** to preview a draft and leave the feedback box empty to tap **Apply format**. Typing feedback enables **Refine** instead. If requirements are still outstanding, reconnect so Hermes can reassess them.
 
 ### Transit timeline
@@ -121,8 +121,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.11/pocketnotes-v0.5.11.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.11.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.11.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.12/pocketnotes-v0.5.12.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.12.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.12.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).

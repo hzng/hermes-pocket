@@ -28,6 +28,23 @@ import androidx.compose.ui.unit.sp
         confirmButton={Button({dismiss();optimize()}){Text("Optimize Agent")}})
 }
 
+@Composable internal fun FormatChoice(applied:Format,edit:()->Unit,create:()->Unit,dismiss:()->Unit){
+    AlertDialog(onDismissRequest=dismiss,containerColor=Card,
+        title={Text("Optimize Agent")},
+        text={
+            Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Column{
+                    Text("This reply uses",color=Muted,fontSize=14.sp)
+                    Text(applied.title,fontWeight=FontWeight.SemiBold,fontSize=19.sp)
+                    Text(applied.id,color=Lime,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,fontSize=13.sp)
+                }
+                Button(edit,Modifier.fillMaxWidth()){Text("Edit existing format")}
+                OutlinedButton(create,Modifier.fillMaxWidth()){Text("Create new format")}
+            }
+        },
+        confirmButton={TextButton(dismiss){Text("Cancel")}})
+}
+
 // A static spotlight in the corner replaces a continuously animated shader.
 // Only the current page of cards is composed, including in preview.
 @Composable internal fun FormatCards(layout:Format,rows:List<Values>){

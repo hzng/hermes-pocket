@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -142,16 +144,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         confirmButton={TextButton({confirm=false;studio.discard(draft.key,draft.revision);after()}){Text("Remove draft")}})
 }
 
-@Composable internal fun Optimize(studio:FormatStudio,shelf:Shelf,id:String,history:List<Turn>,target:String,close:()->Unit){
+@Composable internal fun Optimize(studio:FormatStudio,shelf:Shelf,id:String,history:List<Turn>,target:String,
+                                 separate:Boolean=false,close:()->Unit){
     val d=shelf.drafts.find{it.key==id}
     val code=remember(shelf.drafts,id){draftCodes(shelf.drafts)[id]}
     val base=d?.layout
+    val reviewContext=target.isNotEmpty() && d?.feedback.isNullOrEmpty() && d?.pending==null
+    val editingReply=reviewContext && base!=null
     val initial=remember(id){selectedExchanges(history,target).flatMap{
         listOfNotNull(if(it.question.isNotBlank())it.id+"q" else null,if(it.answer.isNotBlank())it.id+"a" else null)
     }}
     var included by rememberSaveable(id){mutableStateOf(initial)}
     var expand by rememberSaveable(id){mutableStateOf(false)}
     var feedback by rememberSaveable(id){mutableStateOf("")}
+    var includeSetup by rememberSaveable(id){mutableStateOf(false)}
     var parent by rememberSaveable(id,d?.revision){mutableStateOf(base?.parent.orEmpty())}
     var rule by rememberSaveable(id,d?.revision){mutableStateOf(base?.rule.orEmpty())}
     var applying by rememberSaveable(id){mutableStateOf(false)}
@@ -174,13 +180,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         if(code!=null){
                             Text("Draft $code",fontFamily=FontFamily.Monospace,color=Lime,fontSize=14.sp)
                             if(base!=null)Text(base.id,fontFamily=FontFamily.Monospace,color=Muted,fontSize=13.sp)
-                        }else Text(if(shelf.demo)"Offline sample · Try “table”, “flights”, “timeline” or “places”" else "Separate Hermes session",color=Lime)
+                        }else Text(when {
+                            separate -> "Create new format"
+                            shelf.demo -> "Offline sample · Try “table”, “flights”, “timeline” or “places”"
+                            else -> "Separate Hermes session"
+                        },color=Lime)
                         if(!shelf.online){
                             Text(shelf.status.ifBlank{"Offline. Requests wait for the Pi."},color=Muted)
                             Guide("optimize-agent","Pi setup instructions")
                         }
                     }
-                    if(target!="" && d==null){
+                    if(reviewContext){
                         item{
                             TextButton({expand=!expand}){
                                 Text(if(expand)"Done selecting  ·  ${included.size}/24" else "Review context  ·  ${included.size} messages  ›")
@@ -211,6 +221,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         if(d?.problem.isNullOrBlank() && shelf.online)LinearProgressIndicator(Modifier.fillMaxWidth())
                         TextButton({studio.retry()}){Text("Check request")}
                     }
+                    if(editingReply)item{
+                        OutlinedTextField(feedback,{feedback=it.take(4000)},Modifier.fillMaxWidth(),minLines=2,maxLines=6,
+                            label={Text("What should change?")})
+                    }
                     if(base!=null && !pending){
                         item{
                             when{
@@ -229,8 +243,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                                 DraftText("Hermes output format", format, "Copy", monospaced=true)
                             }
                             item {
-                                val prompt = remember(layout) { layout.handoff() }
-                                DraftText("Prompt", prompt, "Copy Codex prompt")
+                                val editing=layout.id in shelf.formats
+                                val prompt=remember(layout,includeSetup,editing) {
+                                    layout.handoff(includeSetup,editing)
+                                }
+                                DraftText("Prompt",prompt,"Copy Codex prompt"){
+                                    Row(Modifier.fillMaxWidth().toggleable(includeSetup,role=Role.Checkbox,
+                                        onValueChange={includeSetup=it}).heightIn(min=52.dp),
+                                        verticalAlignment=Alignment.CenterVertically){
+                                        Checkbox(includeSetup,null)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Include setup context for a new Codex session",
+                                            fontSize=14.sp,lineHeight=19.sp)
+                                    }
+                                }
                             }
                         }
                         item{
@@ -246,7 +272,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                             OutlinedTextField(rule,{rule=it.take(600)},Modifier.fillMaxWidth(),label={Text("When to use this format")})
                         }
                     }
-                    if(!pending)item{
+                    if(!pending && !editingReply)item{
                         OutlinedTextField(feedback,{feedback=it.take(4000)},Modifier.fillMaxWidth(),minLines=2,maxLines=6,
                             label={Text(if(d==null)"What would work better?" else "Refine this draft")},
                             placeholder={Text("Show each place with a time and Directions.")})
@@ -258,12 +284,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     if(!pending)OutlinedButton({
-                        val context=if(d!=null)emptyList() else history.mapNotNull {t ->
+                        val context=if(!reviewContext)emptyList() else history.mapNotNull {t ->
                             val q=if(t.id+"q" in included)t.question else ""
                             val a=if(t.id+"a" in included)t.answer else ""
                             if(q.isEmpty() && a.isEmpty())null else t.copy(question=q,answer=a)
                         }
-                        studio.propose(id,feedback,context,layout)
+                        studio.propose(id,feedback,context,layout,separate)
                         feedback=""
                         expand=false
                     },Modifier.weight(1f),enabled=feedback.isNotBlank()){Text(if(d==null)"Create preview" else "Refine")}
@@ -279,7 +305,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 }
 
-@Composable private fun DraftText(title:String, content:String, copyLabel:String, monospaced:Boolean=false) {
+@Composable private fun DraftText(title:String, content:String, copyLabel:String, monospaced:Boolean=false,
+                                  options:@Composable ()->Unit={}) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(content) { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -297,6 +324,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 }
             }
         }
+        options()
         HorizontalDivider(color=Line)
         Text(content, Modifier.padding(top=10.dp,bottom=14.dp),
             fontSize=if (monospaced) 13.sp else 15.sp, lineHeight=if (monospaced) 18.sp else 22.sp,

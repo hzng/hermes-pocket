@@ -105,4 +105,18 @@ class FormatsTest {
         assertTrue(prompt.contains("Jetpack Compose"))
         assertFalse(prompt.contains(root.sample.first().getValue("name")))
     }
+
+    @Test fun newSessionContextIsOptionalAndKeepsTheSameContract(){
+        val table=GeneralTable.example()
+        val concise=table.handoff()
+        val expanded=table.handoff(includeSetup=true)
+        assertFalse(concise.contains("github.com/hzng/hermes-pocket"))
+        assertTrue(expanded.contains("github.com/hzng/hermes-pocket"))
+        assertTrue(expanded.contains("FormatCards.kt"))
+        assertTrue(expanded.contains("Components.catalog"))
+        assertTrue(expanded.contains(":app:assemblePreview"))
+        assertEquals(concise.substringAfter("Hermes output format\n"),expanded.substringAfter("Hermes output format\n"))
+        assertFalse(expanded.contains("All routes"))
+        assertTrue(table.handoff(includeSetup=true,editing=true).contains("update the existing UI"))
+    }
 }

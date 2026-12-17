@@ -9,6 +9,78 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FormatStudioTest {
+    @Test fun optimizingFormattedReplyPreservesApprovalAndGuardsSeparateIds() = runBlocking {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val name="choice-${newId()}.db"
+        val db=Store(app,name)
+        val original=GeneralTable.example().copy(revision="approved")
+        val updated=original.copy(rule="Compare fares")
+        val separate=demoFormat()
+        val context=listOf(Turn("main","Fare?",answer="The pass costs 8."))
+        val requests=mutableListOf<String>()
+        val studio=FormatStudio(db,this){method,p ->
+            when(method){
+                "plugin.pocketnotes.formats" -> when(p.str("op")){
+                    "check" -> obj("hash" to Components.hash)
+                    "index" -> obj("items" to JSONArray())
+                    "store" -> obj("version" to hashText(p.str("text")))
+                    else -> error("Unexpected operation")
+                }
+                "session.create" -> obj("session_id" to newId(),"replay_epoch" to "e","last_sequence" to 0)
+                "prompt.submit" -> {
+                    assertNotEquals("main",p.str("session_id"))
+                    requests+=p.str("text")
+                    val answer=when {
+                        "Only compare fares" in requests.last() -> updated
+                        "Separate design" in requests.last() -> original
+                        else -> separate
+                    }.definition().toString()
+                    obj("admission_id" to "ack","ref" to obj("session_id" to p.str("session_id")),
+                        "status" to "terminal","result" to obj("final_response" to answer))
+                }
+                else -> error(method)
+            }
+        }
+        try{
+            withTimeout(10000){
+                db.saveLibrary(Shelf(formats=mapOf(original.id to original)).encode())
+                studio.load()
+                studio.revise("edit",original)
+                studio.ui.first { it.drafts.singleOrNull()?.layout==original }
+                studio.propose("edit","Only compare fares",context,original)
+                studio.ui.first { it.drafts.single().pending!=null }
+                studio.propose("collision","Separate design",context,separate=true)
+                studio.ui.first { it.drafts.size==2 }
+                studio.load()
+                assertTrue(studio.ui.value.drafts.first().separate)
+                studio.connect("main")
+                val reviewed=studio.ui.first { it.drafts.all { draft -> draft.pending==null } }
+                val edit=reviewed.drafts.single{it.key=="edit"}
+                val collision=reviewed.drafts.single{it.key=="collision"}
+                assertEquals(updated.rule,edit.layout?.rule)
+                assertNull(collision.layout)
+                assertTrue(collision.problem.contains("already in use"))
+                assertEquals(original,reviewed.formats[original.id])
+                assertTrue(requests.all { it.contains("The pass costs 8.") })
+                assertTrue(requests.single { "Only compare fares" in it }.contains("\"draft\":"))
+                assertFalse(requests.single { "Separate design" in it }.contains("\"draft\":"))
+                studio.propose("new","A different layout",context,separate=true)
+                val proposed=studio.ui.first { it.drafts.any { d -> d.layout?.id==separate.id } }
+                assertEquals(1,proposed.formats.size)
+                studio.apply("new",separate.rule,"",proposed.drafts.single { it.key=="new" }.revision)
+                val added=studio.ui.first { it.formats.size==2 }
+                assertEquals(original,added.formats[original.id])
+                studio.apply("edit",updated.rule,"",edit.revision)
+                studio.ui.first { it.formats[original.id]?.rule==updated.rule }
+            }
+            Unit
+        }finally{
+            studio.disconnect()
+            db.close()
+            app.deleteDatabase(name)
+        }
+    }
+
     @Test fun removingInFlightDraftIgnoresLateResponse() = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val name="late-${newId()}.db"

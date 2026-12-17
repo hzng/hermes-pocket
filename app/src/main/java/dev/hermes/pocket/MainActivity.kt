@@ -193,7 +193,23 @@ class MainActivity:ComponentActivity() {
     val shelf by vm.studio.ui.collectAsStateWithLifecycle()
     var optimize by rememberSaveable { mutableStateOf("") }
     var target by rememberSaveable { mutableStateOf("") }
-    if(optimize.isNotEmpty()) Optimize(vm.studio,shelf,optimize,s.turns,target){optimize=""}
+    var choosing by rememberSaveable { mutableStateOf("") }
+    var separate by rememberSaveable { mutableStateOf(false) }
+    fun startOptimizer(edit:Format?=null,createSeparate:Boolean=false){
+        choosing=""
+        separate=createSeparate
+        optimize=newId()
+        if(edit!=null)vm.studio.revise(optimize,edit)
+    }
+    if(choosing.isNotEmpty()){
+        val applied=shelf.formats[choosing]?.takeIf { it.enabled && it.ready }
+        if(applied!=null) FormatChoice(applied,
+            edit={startOptimizer(edit=applied)},
+            create={startOptimizer(createSeparate=true)},
+            dismiss={choosing=""})
+        else LaunchedEffect(choosing){choosing=""}
+    }
+    if(optimize.isNotEmpty()) Optimize(vm.studio,shelf,optimize,s.turns,target,separate){optimize=""}
     val scroll=rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var references by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -262,9 +278,9 @@ class MainActivity:ComponentActivity() {
                     }
                 }
                 Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready,{vm.check()},
-                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)},shelf.formats,s.previews[t.id]){
+                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)},shelf.formats,s.previews[t.id]){ formatId ->
                     target=t.id
-                    optimize=newId()
+                    if(formatId==null)startOptimizer() else choosing=formatId
                 }
             }
         }
@@ -336,9 +352,11 @@ class MainActivity:ComponentActivity() {
 }
 
 @Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,
-    canReview:Boolean,review:(Boolean)->Unit,formats:Map<String,Format>,photos:List<android.graphics.Bitmap>?,optimize:()->Unit){
-    var copy by remember(t.id){mutableStateOf("")}
-    if(copy.isNotEmpty()) MessageActions(copy,{copy=""},optimize)
+    canReview:Boolean,review:(Boolean)->Unit,formats:Map<String,Format>,photos:List<android.graphics.Bitmap>?,optimize:(String?)->Unit){
+    var selected by remember(t.id){mutableStateOf<Rendered?>(null)}
+    selected?.let { message ->
+        MessageActions(message.text,{selected=null}){optimize(message.layout?.id)}
+    }
     var reviewing by remember(t.id,canReview){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth()){
         if(previous==null || previous.session!=t.session || previous.at/86400000!=t.at/86400000){
@@ -348,7 +366,7 @@ class MainActivity:ComponentActivity() {
         }
         if(t.question.isNotEmpty())Surface(Modifier.align(Alignment.End).padding(start=38.dp),
             shape=RoundedCornerShape(23.dp,23.dp,5.dp,23.dp),color=Color(0xFF283229)){
-            Column(Modifier.combinedClickable(onClick={},onLongClick={copy=t.question}).padding(horizontal=17.dp,vertical=13.dp)){
+            Column(Modifier.combinedClickable(onClick={},onLongClick={selected=Rendered(t.question)}).padding(horizontal=17.dp,vertical=13.dp)){
                 if(t.photoCount>0)Row(Modifier.padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     if(photos.isNullOrEmpty())Text(if(t.photoCount==1)"1 image" else "${t.photoCount} images",color=Lime,fontSize=13.sp)
                     else photos.forEach { Image(it.asImageBitmap(),"Attached image",Modifier.size(54.dp).clip(RoundedCornerShape(10.dp))) }
@@ -364,7 +382,9 @@ class MainActivity:ComponentActivity() {
         ThoughtLine(t,activity,ready)
         if(t.answer.isNotEmpty()){
             val reply=remember(t.answer,t.busy,formats){renderReply(t.answer,formats,t.busy)}
-            Column(Modifier.fillMaxWidth().combinedClickable(onClick={},onLongClick={copy=reply.text})){
+            Column(Modifier.fillMaxWidth().combinedClickable(onClick={},onLongClick={
+                if(reply.text.isNotEmpty())selected=reply
+            })){
                 if(reply.layout!=null){
                     FormatCards(reply.layout,reply.rows)
                     var expanded by rememberSaveable(t.id){ mutableStateOf(false) }

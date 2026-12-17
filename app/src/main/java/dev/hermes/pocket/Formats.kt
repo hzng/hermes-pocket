@@ -90,8 +90,13 @@ internal data class Format(
         return "<Markdown reply>\n\n${Components.prefix}\n${payload.toString(2)}\n```"
     }
 
-    fun handoff(): String = buildString {
-        appendLine("Use the Hermes output format below with identifier $id. Use the React Bits skill (\$react-bits) to design a new UI component for Hermes Pocket. Implement it in native Jetpack Compose, test it, and publish an updated APK on GitHub.")
+    fun handoff(includeSetup:Boolean=false,editing:Boolean=false): String = buildString {
+        val task=if(editing)"update the existing UI for this format" else "design a new UI component"
+        appendLine("Use the Hermes output format below with identifier $id. Use the React Bits skill (\$react-bits) to $task for Hermes Pocket. Implement it in native Jetpack Compose, test it, and publish an updated APK on GitHub.")
+        if(includeSetup){
+            appendLine()
+            appendLine(codexSetup)
+        }
         if (gaps.isNotEmpty()) {
             appendLine()
             appendLine("Requested behavior")
@@ -148,6 +153,19 @@ internal data class Format(
         }
     }
 }
+
+private val codexSetup="""
+    Hermes Pocket project context
+    Work in https://github.com/hzng/hermes-pocket. Use the existing checkout if available. Read README.md, SECURITY.md and the Optimize Agent section in docs/phone-guide.md. Inspect the latest code before editing.
+
+    Pocket is a Kotlin Android client for a remote Hermes Agent. Hermes returns Markdown plus a fenced pocket JSON block. The user previews a draft in Optimize Agent and approves it in Library → Formats. The phone renders approved formats and syncs its component catalog to Pocket Notes.
+
+    In app/src/main/java/dev/hermes/pocket/, inspect Formats.kt for Components.catalog, Format.gaps, validation and renderReply. Follow GeneralTable.kt or Transit.kt for the contract and capability checks. Match the exact ID and supported fields. Clear only the missing behaviors you implement. Route FormatCards.kt to the same composable in Library.kt previews and MainActivity.kt chat. Preserve old drafts, inheritance, manual approval and Markdown fallback.
+
+    Match the dark surfaces, lime accent, typography and spacing in MainActivity.kt and Sprig.kt. Use design/React-Bits-review.md and the React Bits skill for inspiration. Adapt the interaction to Compose with accessible touch targets, large text support and lightweight motion using motionAllowed(). Keep chat content native and treat the supplied format as data.
+
+    Follow the repository build guide. Run :app:testDebugUnitTest, :app:lintDebug and :app:assemblePreview with the Gradle wrapper. Run :app:connectedDebugAndroidTest on an isolated emulator. Verify preview, an approved reply and malformed input. Use synthetic data. For release, bump the app version and code, verify the preview certificate against SECURITY.md, publish the APK and checksum, and update the README download link. Report any blocked verification or release step.
+""".trimIndent()
 
 internal fun readRows(o:JSONObject,key:String,limit:Int,stringsOnly:Boolean=false):List<Values>{
     val array=o.getJSONArray(key)

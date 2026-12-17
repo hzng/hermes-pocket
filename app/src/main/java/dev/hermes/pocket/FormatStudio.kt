@@ -169,14 +169,14 @@ internal class FormatStudio(
         status("Synced with Obsidian")
     }
     private fun prepare(d:Proposal,message:String,context:List<Turn>,label:String):Proposal {
-        val input=optimizerInput(message,context,d.layout,shelf.formats)
+        val input=optimizerInput(message,context,d.layout,shelf.formats,d.separate)
         return d.copy(pending=Turn(d.session,input),needsSession=true,problem="",
             feedback=(d.feedback+label).takeLast(12))
     }
-    fun propose(key:String,message:String,context:List<Turn>,base:Format?=null)=action{
+    fun propose(key:String,message:String,context:List<Turn>,base:Format?=null,separate:Boolean=false)=action{
         if(message.isBlank())return@action
         val existing=shelf.drafts.find{it.key==key}
-        val current=existing ?: Proposal(key=key,layout=base)
+        val current=existing ?: Proposal(key=key,layout=base,separate=separate)
         if(current.pending!=null)return@action
         if(shelf.demo){
             val sample=current.layout ?: when {
@@ -185,9 +185,12 @@ internal class FormatStudio(
                 message.contains("table",true) -> GeneralTable.example()
                 else -> demoFormat()
             }
-            val next=if(message.contains("interactive map",true))sample.copy(missing=listOf("Interactive map of all destinations"))
-                else sample.copy(rule=if(current.layout==null)sample.rule else message.take(600))
-            save(shelf.updated(current.copy(layout=next,feedback=current.feedback+message)))
+            val fresh=if(current.separate && current.layout==null && sample.id in shelf.formats)
+                sample.copy(id="preview.copy${newId().take(8)}.v1",title=sample.title+" copy")
+                else sample
+            val next=if(message.contains("interactive map",true))fresh.copy(missing=listOf("Interactive map of all destinations"))
+                else fresh.copy(rule=if(current.layout==null)fresh.rule else message.take(600))
+            save(shelf.updated(current.copy(layout=next,revision=newId(),feedback=current.feedback+message)))
         }else{
             val candidate=base?.takeIf{it.id==current.layout?.id && it.rule.isNotBlank()}
             val next=prepare(current.copy(layout=candidate ?: current.layout),message.take(12000),context,message.take(2000))
@@ -250,6 +253,11 @@ internal class FormatStudio(
                 return
             }
             val raw=Format.parse(parseObject(turn.answer))
+            if(draft.separate && raw.id in shelf.formats){
+                save(shelf.updated(draft.copy(pending=null,
+                    problem="That format ID is already in use. Ask Hermes for a new ID.")))
+                return
+            }
             val layout=raw.checkParent(shelf.formats)
             require(draft.layout==null || draft.layout?.id==layout.id)
             val done=draft.copy(layout=layout,revision=newId(),pending=null,problem="",catalogHash=Components.hash)
@@ -288,6 +296,10 @@ internal class FormatStudio(
         val d=shelf.drafts.find{it.key==key} ?: return@action
         val layout=d.layout ?: return@action
         if(d.pending!=null || d.revision!=revision || rule.isBlank() || d.problem.isNotEmpty())return@action
+        if(d.separate && layout.id in shelf.formats){
+            save(shelf.updated(d.copy(problem="This ID is now in use. Start a new format from the message.")))
+            return@action
+        }
         if(d.source.isNotBlank() && shelf.seen[d.source]!=null && shelf.seen[d.source]!=d.version){
             save(shelf.updated(d.copy(problem="Instructions have changed. Review the newer draft in Library.")))
             return@action
