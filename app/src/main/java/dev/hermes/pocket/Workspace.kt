@@ -42,7 +42,7 @@ private val Amber=Color(0xFFFFBD94)
             screens.SaveableStateProvider(s.tab.name){
                 when(s.tab){
                     Tab.Chat -> Chat(s,vm)
-                    Tab.Skills -> SkillsPage(s,vm)
+                    Tab.Skills -> LibraryPage(s,vm)
                     Tab.Vault -> VaultPage(s,vm,notes)
                     Tab.Setup -> SetupPage(s,vm)
                 }
@@ -61,7 +61,7 @@ private val Amber=Color(0xFFFFBD94)
                         .clickable { keyboard?.hide();if(!selected)vm.navigate(tab) }.padding(vertical=8.dp),
                         horizontalAlignment=Alignment.CenterHorizontally){
                         Icon(icon,null,Modifier.size(21.dp),tint=tint)
-                        Text(tab.name,color=tint,fontSize=12.sp,lineHeight=18.sp,fontWeight=FontWeight.Medium)
+                        Text(if(tab==Tab.Skills)"Library" else tab.name,color=tint,fontSize=12.sp,lineHeight=18.sp,fontWeight=FontWeight.Medium)
                     }
                 }
             }
@@ -113,7 +113,7 @@ private val Amber=Color(0xFFFFBD94)
         placeholder={ Text(hint) },singleLine=true)
 }
 
-@Composable private fun SkillsPage(s:Screen,vm:Pocket){
+@Composable internal fun SkillsPage(s:Screen,vm:Pocket){
     var search by rememberSaveable {mutableStateOf("")}
     var confirm by remember {mutableStateOf(false)}
     val skill=s.detail
@@ -149,7 +149,7 @@ private val Amber=Color(0xFFFFBD94)
 }
 
 private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/phone-guide.md"
-@Composable private fun Guide(anchor:String,label:String){
+@Composable internal fun Guide(anchor:String,label:String){
     val open=LocalUriHandler.current
     TextButton({open.openUri("$GUIDE#$anchor")}){Text(label)}
 }

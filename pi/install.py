@@ -11,7 +11,9 @@ def main():
     home = Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser().resolve()
     if not home.is_dir():
         sys.exit("Choose an existing Hermes home using HERMES_HOME.")
-    suggested = os.environ.get("OBSIDIAN_VAULT_PATH", "")
+    dest = home / "plugins" / "pocketnotes"
+    previous = dest / "vault.path"
+    suggested = previous.read_text().strip() if previous.is_file() and not previous.is_symlink() else os.environ.get("OBSIDIAN_VAULT_PATH", "")
     if not suggested and (home / ".env").is_file():
         for line in (home / ".env").read_text().splitlines():
             key, _, val = line.partition("=")
@@ -20,24 +22,35 @@ def main():
                 break
     suggested = suggested or "~/Documents/Obsidian Vault"
     choice = input(f"Vault folder [{suggested}] ").strip() or suggested
-    root = Path(choice).expanduser().resolve(strict=True)
+    root = Path(choice).expanduser().resolve()
     if not (root / ".obsidian").is_dir() or (root / ".obsidian").is_symlink() or root == Path("/"):
         sys.exit("Select the vault folder containing .obsidian.")
-    dest = home / "plugins" / "pocketnotes"
+    skill = home / "skills" / "pocket-optimizer"
+    if skill.is_symlink() or skill.parent.is_symlink() or (skill / "SKILL.md").is_symlink():
+        sys.exit("Choose a regular Hermes skills folder.")
+    if skill.exists() and not (skill / ".pocket-managed").is_file():
+        sys.exit("Existing custom pocket-optimizer skill. Rename it before installing.")
     if dest.is_symlink() or dest.parent.is_symlink():
         sys.exit("Choose a regular plugins folder.")
     if dest.exists() and not (dest / "vault.path").is_file():
         sys.exit("A different plugin already exists at the target path.")
     print("Hermes home", home)
     print("Vault", root)
+    print("Installs the pocket-optimizer skill and enables a Hermes Pocket folder for drafts and backups.")
     print("Authenticated clients with session control will be able to list, read and edit Markdown here.")
     if input("Type install to continue ").strip() != "install":
         sys.exit("No changes made.")
     dest.mkdir(parents=True, exist_ok=True, mode=0o700)
     with ZipFile(sys.argv[0]) as archive:
+        skill.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (skill / ".pocket-managed").touch(exist_ok=True)
+        temporary = skill / ("SKILL.md." + os.urandom(6).hex())
+        with temporary.open("xb") as f:
+            f.write(archive.read("pocket-optimizer/SKILL.md"))
+        os.replace(temporary, skill / "SKILL.md")
         for name in ("plugin.yaml","__init__.py","vault.path"):
             data = str(root).encode() if name == "vault.path" else archive.read("pocketnotes/"+name)
-            tmp = dest / (name + ".new")
+            tmp = dest / (name + ".new." + os.urandom(6).hex())
             with tmp.open("xb") as f:
                 os.fchmod(f.fileno(), 0o600)
                 f.write(data)

@@ -184,6 +184,10 @@ class MainActivity:ComponentActivity() {
 }
 
 @Composable internal fun Chat(s:Screen,vm:Pocket){
+    val shelf by vm.studio.ui.collectAsStateWithLifecycle()
+    var optimize by rememberSaveable { mutableStateOf("") }
+    var target by rememberSaveable { mutableStateOf("") }
+    if(optimize.isNotEmpty()) Optimize(vm.studio,shelf,optimize,s.turns,target){optimize=""}
     val scroll=rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var references by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -245,7 +249,10 @@ class MainActivity:ComponentActivity() {
         } else LazyColumn(Modifier.weight(1f),state=scroll,contentPadding=PaddingValues(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(30.dp)){
             itemsIndexed(s.turns,key={_,t-> t.id}) { i,t ->
                 Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready,{vm.check()},
-                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)})
+                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)},shelf.formats){
+                    target=t.id
+                    optimize=newId()
+                }
             }
         }
         val challenge=s.challenge
@@ -304,7 +311,9 @@ class MainActivity:ComponentActivity() {
 }
 
 @Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,
-    canReview:Boolean,review:(Boolean)->Unit){
+    canReview:Boolean,review:(Boolean)->Unit,formats:Map<String,Format>,optimize:()->Unit){
+    var copy by remember(t.id){mutableStateOf("")}
+    if(copy.isNotEmpty()) MessageActions(copy,{copy=""},optimize)
     var reviewing by remember(t.id,canReview){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth()){
         if(previous==null || previous.session!=t.session || previous.at/86400000!=t.at/86400000){
@@ -314,11 +323,22 @@ class MainActivity:ComponentActivity() {
         }
         Surface(Modifier.align(Alignment.End).padding(start=38.dp),
             shape=RoundedCornerShape(23.dp,23.dp,5.dp,23.dp),color=Color(0xFF283229)){
-            SelectionContainer { Text(t.question,Modifier.padding(horizontal=17.dp,vertical=13.dp),fontSize=16.sp,lineHeight=23.sp) }
+            Text(t.question,Modifier.combinedClickable(onClick={},onLongClick={copy=t.question})
+                .padding(horizontal=17.dp,vertical=13.dp),fontSize=16.sp,lineHeight=23.sp)
         }
         Spacer(Modifier.height(20.dp))
         ThoughtLine(t,activity,ready)
-        if(t.answer.isNotEmpty()) RichReply(t)
+        if(t.answer.isNotEmpty()){
+            val reply=remember(t.answer,t.busy,formats){renderReply(t.answer,formats,t.busy)}
+            Column(Modifier.fillMaxWidth().combinedClickable(onClick={},onLongClick={copy=reply.text})){
+                if(reply.layout!=null){
+                    FormatCards(reply.layout,reply.rows)
+                    var expanded by rememberSaveable(t.id){ mutableStateOf(false) }
+                    TextButton({expanded=!expanded}){Text(if(expanded)"Hide original" else "Show original")}
+                    if(expanded)RichReply(t.copy(answer=reply.text))
+                }else if(reply.text.isNotEmpty())RichReply(t.copy(answer=reply.text))
+            }
+        }
         if(t.review){
             Text(if(t.phase==Phase.Unknown)"Hermes lost the outcome. Check the Pi before continuing." else "Acceptance unconfirmed",color=Warning)
             Row {

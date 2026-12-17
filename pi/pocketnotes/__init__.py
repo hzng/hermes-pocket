@@ -1,6 +1,8 @@
 """One authenticated RPC for Pocket. No HTTP listener, shell, or model tools."""
 import contextlib
 import hashlib
+import json
+import re
 import os
 from pathlib import Path
 import secrets
@@ -151,6 +153,8 @@ def handle(params, *, session_id=None, **kwargs):
                         raise Problem("missing")
                     return {"text": data.decode("utf-8"), "version": _version(data)}
                 if op == "save":
+                    if len(parts) >= 3 and parts[0] == _FORMAT_DIR and parts[1] in ("Backups", "Drafts"):
+                        raise Problem("read_only")
                     return _save(path, params.get("text"), params.get("version"))
                 raise Problem("unsupported")
     except Problem as exc:
@@ -161,5 +165,111 @@ def handle(params, *, session_id=None, **kwargs):
         return {"error": "vault_unavailable"}
 
 
+_FORMAT_DIR = "Hermes Pocket"
+_AREAS = ("Instructions", "Drafts", "Backups")
+
+
+def _ensure_folders(root):
+    for parts in [(_FORMAT_DIR,), *((_FORMAT_DIR, area) for area in _AREAS)]:
+        with _directory(root, parts[:-1]) as folder:
+            try:
+                os.mkdir(folder / parts[-1], 0o700)
+            except FileExistsError:
+                pass
+        with _directory(root, parts):
+            pass
+
+
+def _catalog(params):
+    digest = params.get("hash")
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise Problem("invalid_catalog")
+    path = _CONFIG.parent / ("catalog-" + digest + ".json")
+    data = _read(path)
+    if data is not None and _version(data) == digest:
+        return {"hash": digest}
+    if params.get("op") == "check":
+        return {"missing": True}
+    body = params.get("catalog")
+    if not isinstance(body, str) or len(body) > 16384 or _version(body.encode()) != digest:
+        raise Problem("invalid_catalog")
+    catalog = json.loads(body)
+    if not isinstance(catalog, dict) or catalog.get("schema") != 1:
+        raise Problem("invalid_catalog")
+    _save(path, body, _version(data))
+    return {"hash": digest}
+
+
+def _sync_folder(root, params):
+    area = params.get("area")
+    if area not in _AREAS:
+        raise Problem("invalid_path")
+    with _directory(root, (_FORMAT_DIR, area)) as folder:
+        if params.get("op") == "index":
+            entries = []
+            for item in folder.iterdir():
+                if not item.name.endswith(".md"):
+                    continue
+                try:
+                    _parts(item.name)
+                    info = item.lstat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        continue
+                    row = {"name": item.name, "modified": int(info.st_mtime * 1000)}
+                    if area == "Instructions":
+                        data = _read(item)
+                        if data is None:
+                            continue
+                        row["version"] = _version(data)
+                    entries.append(row)
+                except (OSError, Problem):
+                    continue
+            entries.sort(key=lambda row: (-row["modified"], row["name"]))
+            offset = params.get("offset", 0)
+            if type(offset) is not int or offset < 0:
+                raise Problem("invalid_path")
+            return {"items": entries[offset:offset+100], "more": len(entries)>offset+100}
+        name = params.get("name")
+        if len(_parts(name)) != 1:
+            raise Problem("invalid_path")
+        path = folder / name
+        data = _read(path)
+        if params.get("op") == "fetch":
+            if data is None:
+                raise Problem("missing")
+            return {"text": data.decode("utf-8"), "version": _version(data)}
+        text = params.get("text")
+        if params.get("op") != "store" or not isinstance(text, str):
+            raise Problem("unsupported")
+        # Immutable revisions. Replaying a write after a lost ack is harmless.
+        if data is not None:
+            if data == text.encode():
+                return {"version": _version(data)}
+            if area == "Instructions":
+                return {"exists": True, "version": _version(data)}
+            raise Problem("conflict")
+        return _save(path, text, "")
+
+
+def formats(params, *, session_id=None, **kwargs):
+    if not session_id:
+        return {"error": "session_required"}
+    try:
+        with _LOCK:
+            if params.get("op") in ("check", "publish"):
+                return _catalog(params)
+            root = Path(_CONFIG.read_text(encoding="utf-8").strip())
+            if (not root.is_absolute() or root == Path("/") or root.resolve(strict=True) != root
+                    or not _safe_entry(root / ".obsidian") or not (root / ".obsidian").is_dir()):
+                raise Problem("vault_unavailable")
+            _ensure_folders(root)
+            return _sync_folder(root, params)
+    except Problem as exc:
+        return {"error": str(exc)}
+    except (OSError, ValueError, TypeError):
+        return {"error": "vault_unavailable"}
+
+
 def register(ctx):
     ctx.register_rpc("vault", handle)
+    ctx.register_rpc("formats", formats)

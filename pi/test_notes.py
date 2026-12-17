@@ -6,6 +6,40 @@ import pocketnotes as plugin
 
 
 class NotesTest(unittest.TestCase):
+    def test_catalog_identity(self):
+        import hashlib
+        text = '{"schema":1,"fields":["title"]}'
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        params = dict(op="publish", hash=digest, catalog=text)
+        self.assertEqual(plugin.formats(params)["error"], "session_required")
+        self.assertIn("error", plugin.formats(dict(params, catalog="other"), session_id="s"))
+        for op in ("publish", "publish", "check"):
+            self.assertEqual(plugin.formats(dict(params, op=op), session_id="s"), {"hash": digest})
+
+    def test_immutable_backup_and_edit_detection(self):
+        def rpc(**args):
+            return plugin.formats(args, session_id="s")
+        for area in ("Instructions", "Drafts", "Backups"):
+            request = dict(area=area, op="store", name="places.md", text="One")
+            first = rpc(**request)
+            self.assertIn("version", first)
+            self.assertEqual(first, rpc(**request))
+            request["text"] = "Two"
+            self.assertTrue("error" in rpc(**request) or "exists" in rpc(**request))
+            self.assertEqual(rpc(area=area, op="fetch", name="places.md")["text"], "One")
+            self.assertIn("error", rpc(area=area, op="fetch", name="../secret.md"))
+            if area != "Instructions":
+                result = self.call("save", "Hermes Pocket/" + area + "/places.md",
+                                   text="Replaced", version=first["version"])
+                self.assertEqual(result["error"], "read_only")
+        (self.root / "Hermes Pocket/Instructions/places.md").write_text("Edit")
+        self.assertNotEqual(first["version"], rpc(area="Instructions", op="index")["items"][0]["version"])
+
+    def test_linked_folder_blocked(self):
+        (self.root / "Hermes Pocket").symlink_to(self.root.parent, target_is_directory=True)
+        self.assertIn("error", plugin.formats(dict(op="index",area="Backups"),session_id="s"))
+        self.assertFalse((self.root.parent / "Backups").exists())
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

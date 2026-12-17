@@ -32,6 +32,31 @@ class Store(ctx:Context,name:String="pocket.db"):SQLiteOpenHelper(ctx,name,null,
         val db=writableDatabase
         if(db.update("turns",row,"id=?",arrayOf(t.id))==0) db.insertOrThrow("turns",null,row)
     }
+    // Chunk larger libraries below Android's CursorWindow row size. Keep a
+    // pending backup and the approved format in the same SQLite transaction.
+    fun saveLibrary(data:String) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val oldCount=this["library.count"].toIntOrNull() ?: 0
+            val chunks=data.codePointChunks()
+            chunks.forEachIndexed { i,chunk -> this["library.$i"]=chunk }
+            for(i in chunks.size until oldCount) db.delete("prefs","k=?",arrayOf("library.$i"))
+            this["library.count"]=chunks.size.toString()
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    private fun String.codePointChunks()=buildList<String>{
+        var start=0
+        while(start<this@codePointChunks.length){
+            var end=minOf(start+100000,this@codePointChunks.length)
+            if(this@codePointChunks[end-1].isHighSurrogate() && end<this@codePointChunks.length) end--
+            add(this@codePointChunks.substring(start,end))
+            start=end
+        }
+    }
+    fun library():String = (0 until (this["library.count"].toIntOrNull() ?: 0))
+        .joinToString(""){ this["library.$it"] }
     fun reset() {
         writableDatabase.beginTransaction()
         try {

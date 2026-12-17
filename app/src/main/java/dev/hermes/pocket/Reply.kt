@@ -6,7 +6,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -153,7 +152,6 @@ fun blocks(text:String):List<Block> {
         rise.animateTo(1f,tween(260,easing=LinearOutSlowInEasing))
     }
     Column(Modifier.fillMaxWidth().graphicsLayer { alpha=rise.value;translationY=(1-rise.value)*10.dp.toPx() }){
-        SelectionContainer {
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 parts.forEach { (block,part) ->
                     when(block.kind){
@@ -171,7 +169,6 @@ fun blocks(text:String):List<Block> {
                     }
                 }
             }
-        }
         if(sources.isNotEmpty() && !t.busy) SourceStack(sources)
     }
 }

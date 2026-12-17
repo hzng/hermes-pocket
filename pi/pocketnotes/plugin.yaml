@@ -1,4 +1,4 @@
 name: pocketnotes
-version: 1.0.0
-description: Read and edit Markdown notes in one owner-selected Obsidian vault from Hermes Pocket.
+version: 1.1.0
+description: Read and edit Markdown in one selected Obsidian vault and sync Hermes Pocket format drafts, backups and component catalogs.
 kind: standalone

@@ -27,6 +27,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 @RunWith(AndroidJUnit4::class)
 class GatewayTest {
     @Test fun workspaceUsesSeparateSourcesAndNeverAutosends() = scenario(false,features=true)
+    @Test fun optimizerUsesDedicatedSocketSessionAndWaitsForApproval() = scenario(false,optimizer=true)
     @Test fun approvalNotificationOpensWithoutPromptDetails() {
         val app=ApplicationProvider.getApplicationContext<Application>()
         org.junit.Assume.assumeTrue(TurnWatch.allowed(app))
@@ -130,7 +131,7 @@ class GatewayTest {
     }
 
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
-                         refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false) = runBlocking {
+                         refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -144,6 +145,7 @@ class GatewayTest {
         server.useHttps(tls.sslSocketFactory(),false)
         val sid="local-mobile"
         val submitCount=AtomicInteger()
+        val optimized=AtomicInteger()
         val toolCount=AtomicInteger()
         val tickets=AtomicInteger()
         val valid=AtomicInteger()
@@ -203,6 +205,13 @@ class GatewayTest {
                                     "runtime.describe" -> obj("profile_id" to "default","capabilities" to JSONArray(listOf(
                                         "durable-admission-v1","event-replay-v1","session-client-v1","plugin-rpc-v1")),
                                         "session_create" to obj("sources" to JSONArray().put("gui")))
+                                    "plugin.pocketnotes.formats" -> if(!optimizer || params.str("session_id")!=sid)obj("error" to "unsupported")
+                                        else when(params.str("op")){
+                                            "check"->obj("missing" to true)
+                                            "publish"->obj("hash" to hashText(params.getString("catalog")))
+                                            "store"->obj("version" to hashText(params.getString("text")))
+                                            else->obj("items" to JSONArray())
+                                        }
                                     "plugin.pocketnotes.vault" -> if(params.str("session_id")==sid && params.str("op")=="list")
                                         obj("vault" to "Travel","paths" to JSONArray().put("Trip.md")) else obj("error" to "invalid_path")
                                     "model.options" -> obj("providers" to JSONArray().put(obj("slug" to "demo","name" to "Demo",
@@ -211,9 +220,17 @@ class GatewayTest {
                                         .put(obj("connector" to "calendar","connected" to true)).put(obj("connector" to "mail","connected" to false)))
                                     "session.create" -> {
                                         if(params.str("source")!="gui" || params.has("title")) return
-                                        snapshot()
+                                        if(optimizer && params.strings("skills")==listOf("pocket-optimizer"))
+                                            snapshot().put("session_id","optimization") else snapshot()
                                     }
                                     "prompt.submit" -> {
+                                        if(optimizer && params.str("session_id")=="optimization"){
+                                            optimized.incrementAndGet()
+                                            val accepted=obj("ref" to obj("session_id" to "optimization"),"admission_id" to "accepted",
+                                                "status" to "terminal","result" to obj("final_response" to demoFormat().definition().toString()))
+                                            webSocket.send(obj("jsonrpc" to "2.0","id" to frame.getString("id"),"result" to accepted).toString())
+                                            return
+                                        }
                                         if(params.str("session_id")!=sid) return
                                         submitCount.incrementAndGet()
                                         submission=params.getString("submission_id")
@@ -270,6 +287,23 @@ class GatewayTest {
             first.foreground(true)
             suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
                 withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+            if(optimizer){
+                waitFor(first){it.ready}
+                val studio=first.studio
+                withTimeout(7000){studio.ui.first{it.online}}
+                studio.propose("kyoto","Place cards",listOf(Turn(sid,"Kyoto",answer="Fushimi Inari")))
+                val shelf=withTimeout(7000){studio.ui.first{it.drafts.singleOrNull()?.layout!=null && it.writes.isEmpty()}}
+                assertTrue(shelf.formats.isEmpty())
+                val d=shelf.drafts.single()
+                studio.apply(d.key,"Trips","",d.revision)
+                withTimeout(7000){studio.ui.first{it.formats["places.v1"]?.rule=="Trips" && it.writes.isEmpty()}}
+                assertEquals(0,submitCount.get())
+                assertEquals(1,optimized.get())
+                assertTrue(first.ui.value.turns.isEmpty())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             if(features){
                 waitFor(first){it.ready}
                 first.share("/new")

@@ -111,6 +111,25 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private var catalog=listOf<Item>()
     private val early=mutableListOf<JSONObject>()
     private val callbacks=mutableMapOf<String,(JSONObject?)->Unit>()
+    private val formatScope=CoroutineScope(viewModelScope.coroutineContext+io)
+    private val formatRequests=mutableMapOf<String,CompletableDeferred<JSONObject>>()
+    internal val studio=FormatStudio(db,formatScope,::formatCall)
+
+    // Independent deadlines keep a slow plugin from interrupting chat.
+    private suspend fun formatCall(method:String,params:JSONObject):JSONObject {
+        check(s.ready && !s.preview)
+        val id=newId()
+        val response=CompletableDeferred<JSONObject>()
+        formatRequests[id]=response
+        try {
+            val frame=obj("jsonrpc" to "2.0","id" to id,"method" to method,"params" to params)
+            check(socket?.send(frame.toString())==true)
+            val received=withTimeoutOrNull(30000){response.await()} ?: error("timeout")
+            return received.optJSONObject("result") ?: error("rpc")
+        }finally{
+            formatRequests.remove(id)
+        }
+    }
 
     private fun runIO(block:()->Unit)=viewModelScope.launch(io) {
         try { block() } catch(e:Exception) {
@@ -135,6 +154,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     init {
         runIO {
             session=db["session"]
+            studio.load()
             val route=if(db["route"]==Route.Internet.name) Route.Internet else Route.Private
             s=s.copy(host=db["host"],route=route,turns=db.history(),profile=db["profile"],model=db["model"],alerts=db["alerts"]=="true",
                 status="Offline",needsLogin=db["host"].isNotEmpty() && db["login"].isEmpty())
@@ -149,7 +169,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         active=on
         visible.value=on
         if(!s.preview && !s.login && s.host.isNotEmpty()){
-            if(on && !s.needsLogin && !(watching && s.ready)) connect()
+            if(on && watching && s.ready) studio.sync()
+            else if(on && !s.needsLogin) connect()
             else if(!on && !watching) disconnect()
         }
     }
@@ -247,6 +268,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     fun forget()=runIO {
         stopWatch()
         notes.reset()
+        studio.reset()
         disconnect()
         signInJob?.cancel()
         signInJob=null
@@ -259,6 +281,9 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     fun check()=runIO { if(!s.preview) connect() }
     private fun disconnect(){
+        studio.disconnect()
+        formatRequests.values.forEach { it.cancel() }
+        formatRequests.clear()
         notes.interrupted()
         reconnect?.cancel()
         handshake?.cancel()
@@ -322,6 +347,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     private fun receive(frame:JSONObject){
         if(frame.str("method")!="event"){
+            formatRequests.remove(frame.str("id"))?.let{ it.complete(frame); return }
             callbacks.remove(frame.str("id"))?.invoke(frame)
             return
         }
@@ -411,6 +437,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
         buffered.forEach { if(it.optLong("seq")>sequence) live(it) }
         watch()
+        if("plugin-rpc-v1" in s.capabilities)studio.connect(id)
         rpc("commands.catalog",obj("session_id" to id)){ r ->
             val pairs=r?.optJSONArray("pairs")
             catalog=List(pairs?.length() ?: 0){ i ->
@@ -520,10 +547,14 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         val corrected=t.copy(phase=Phase.Sending,epoch=epoch,cursor=sequence,at=System.currentTimeMillis(),
             legacyEmptyAttachments=false)
         update(corrected)
-        submit(corrected)
+        submit(corrected,false)
     }
-    private fun submit(turn:Turn){
-        rpc("prompt.submit",turn.submission(),onError={ error ->
+    private fun submit(turn:Turn,includeFormats:Boolean=true){
+        val submission=turn.submission()
+        val instructions=formatInstructions(studio.ui.value.formats.values)
+        if(instructions.isNotBlank() && includeFormats)
+            submission.put("text",turn.question+"\n\n"+instructions)
+        rpc("prompt.submit",submission,onError={ error ->
             val rejected=turn.rejected(error)
             if(rejected==null) offline("Checking delivery…",true)
             else {
@@ -766,6 +797,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         notes.preview=s.host.isEmpty()
         if(s.host.isNotEmpty() || s.login) return@runIO
         session="preview"
+        studio.reset(preview=true)
         s=Screen(preview=true,ready=true,status="Offline preview",model="Sonnet",pendingDraft=s.pendingDraft,
             turns=listOf(Turn(session,"What’s the plan for Kyoto on Saturday?",phase=Phase.Done,
                 tools=listOf("Reading Kyoto.md","Checking opening hours"),
@@ -776,7 +808,10 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         s=s.copy(activity="Reading your trip note…")
         viewModelScope.launch(io){
             delay(2200)
-            val reply="## Offline preview\n\nPair your Pi to get a live answer from Hermes.\n\n> Your message stayed on this phone."
+            val layout=studio.ui.value.formats.values.firstOrNull{it.enabled}
+            val reply=if(layout==null)"## Offline preview\n\nPair your Pi to get a live answer from Hermes.\n\n> Your message stayed on this phone."
+                else "Visit Fushimi Inari and Nishiki Market.\n\n"+Components.prefix+"\n"+
+                    obj("id" to layout.id,"rows" to layout.definition().getJSONArray("sample"))+"\n```"
             for(i in 1..reply.length step 3){
                 if(s.last?.id!=t.id || !s.busy) return@launch
                 s=s.copy(activity="")
@@ -787,6 +822,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
     }
     override fun onCleared(){
+        studio.disconnect()
         stopWatch()
         listener?.close()
         socket?.cancel()

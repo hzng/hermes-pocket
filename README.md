@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.4.0/HermesPocket-v0.4.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.4.0" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.0/HermesPocket-v0.5.0-debug.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.0" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.4.0/HermesPocket-v0.4.0-debug.apk">Download APK</a></strong> · Android 8+ · 10.2 MiB · Debug build<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.4.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.0/HermesPocket-v0.5.0-debug.apk">Download APK</a></strong> · Android 8+ · 10.4 MiB · Debug build<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.0">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Set up mobile data</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -22,14 +22,23 @@
 
 - **Chat** keeps one visible conversation through model changes, compaction and fresh contexts. Stream replies, expand tool details, follow links and type `/` for suggestions. A dropped connection triggers delivery checks before any retry.
 - Type `@` or tap **@** to add up to five note paths and enabled skill names to your message. Review the chips before sending.
-- **Skills** lets you search your library, inspect instructions and confirm changes to enabled skills.
-- Tap the **mascot in Chat** to open **Vault**. Browse the folder tree, explore note links in Graph, or edit Markdown with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable vault access. Existing v0.3.0 plugins work as installed.
+- Hold a message and choose **[Optimize Agent](docs/phone-guide.md#optimize-agent)**. Describe how you want future replies to look. Preview the result and approve it on your phone. Try “Give each destination a card with a time and Directions.”
+- **Library** contains **Skills** and **Formats**. Search installed skills, manage approved layouts, refine drafts and restore an earlier revision from Obsidian.
+- Tap the **mascot in Chat** to open **Vault**. Browse the folder tree, explore note links in Graph, or edit Markdown with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable vault access. The earlier plugin still supports vault browsing.
 - **Setup** shows version and profile, checks the provider and runtime, separates available models from connected apps, and lets you set the profile default with confirmation.
 - **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Approval alerts** watch active requests for up to 30 minutes while the app stays alive and connected.
 
 [Phone guide and upstream API map](docs/phone-guide.md) · [Recover access](docs/phone-guide.md#recover-access)
 
-0.2.3 over the previous version. Keep the saved chat and login. Earlier builds included an empty attachment list on text messages, which [Hermes v1.0.3 rejects before accepting the request](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_ingress_media.py#L152-L163). New text messages omit that field.
+## Upgrade
+
+Install the APK over your existing copy to keep the saved chat and login. For Optimize Agent, [update Pocket Notes on the Pi](docs/phone-guide.md#connect-obsidian) even if you already use the vault. The installer includes the new skill. Keep your existing Tailscale address.
+
+<img src="docs/optimize.png" width="285" alt="Previewing two Kyoto place cards and the rule for using them">
+
+### Recover an unconfirmed send from v0.2.2 or earlier
+
+Earlier builds included an empty attachment list on text messages, which [Hermes v1.0.3 rejects before accepting the request](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/gateway/session_ingress_media.py#L152-L163). New text messages omit that field.
 
 Once connected, tap **Check again** if needed. Pocket reads pending work, replay and transcript data. When an old unconfirmed send has no matching receipt and the session is idle with a complete transcript page, **Review send** offers two choices.
 
@@ -67,7 +76,7 @@ The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-ag
 - **Acceptance unconfirmed** keeps the original row. **Check again** reads the owner without another submit. An unknown outcome or inconclusive read blocks further sends except for the explicit upgrade recovery described above. Review the mobile session on the Pi before resolving it. There is no automatic retry or claim of exactly-once execution when the host itself fails.
 - Slash suggestions use `commands.catalog` and `complete.slash`. Shortcuts include `/model`, `/skills`, `/new`, `/compress`, `/setup`, `/vault` and `/connectors`. Other supported commands use `command.dispatch`. Interactive workflows can require the Webapp.
 - Model choices come from `model.options`. Session changes use `session.mutate`. Connected apps use `connectors.list`. Approval and clarification replies use `approval.respond` and `clarify.respond`. See the [upstream files and API methods](docs/phone-guide.md#upstream-implementation-map).
-- Pocket Notes adds one vault-scoped RPC to the existing authenticated connection. The [plugin source](pi/pocketnotes/__init__.py) and [installer](pi/install.py) are included. Other Pocket features work without it.
+- Pocket Notes adds vault access and format synchronization to the existing authenticated connection. The [plugin source](pi/pocketnotes/__init__.py), [optimizer skill](pi/pocket-optimizer/SKILL.md) and [installer](pi/install.py) are included.
 
 ## Build and verify
 

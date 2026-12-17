@@ -1,0 +1,70 @@
+package dev.hermes.pocket
+
+import org.json.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class FormatsTest {
+    private val root=demoFormat()
+    private val library=mapOf(root.id to root)
+    private fun block(key:String,data:JSONObject)=
+        "Ordinary text\n"+Components.prefix+"\n"+obj("id" to key,"rows" to JSONArray().put(data))+"\n```"
+
+    @Test fun contextCountsBackFromTheTarget(){
+        val turns=List(10){Turn("main","Q$it",answer="A$it")}
+        assertEquals(turns.subList(2,6),selectedExchanges(turns,turns[5].id))
+        assertEquals(turns.take(2),selectedExchanges(turns,turns[1].id))
+        assertTrue(selectedExchanges(turns,"gone").isEmpty())
+    }
+    @Test fun rendererChecksContractAndKeepsReadableText(){
+        val msg=block(root.id,obj("name" to "Kyoto"))
+        assertEquals(root,renderReply(msg,library).layout)
+        assertEquals("Ordinary text",renderReply(msg,library,true).text)
+        assertNull(renderReply(msg,library,true).layout)
+        assertNull(renderReply(msg,emptyMap()).layout)
+        assertNull(renderReply(msg,library.mapValues{root.copy(enabled=false)}).layout)
+        assertNull(renderReply(block(root.id,obj("tip" to "No title")),library).layout)
+        assertEquals("Ordinary text",renderReply("Ordinary text\n```pocket\n{bad}```",library).text)
+        assertFalse(formatInstructions(listOf(root)).contains("Fushimi"))
+        assertTrue(formatInstructions(listOf(root.copy(enabled=false))).isEmpty())
+    }
+    @Test fun onlyHttpsActions(){
+        val f=root.copy(fields=root.fields+Field("url","Link","link"))
+        assertTrue(f.validRow(mapOf("name" to "A","url" to "https://example.org")))
+        for(link in listOf("http://a","file:///a","javascript:bad","https://user@host"))
+            assertFalse(f.validRow(mapOf("name" to "A","url" to link)))
+    }
+    @Test fun inheritancePreservesOverridesAndBlocksIncompatibleChanges(){
+        val child=root.copy(id="places.food.v1",parent=root.id,rule="Food",
+            own=listOf(Field("time","Lunch","badge"))).checkParent(library)
+        val shelf=Shelf(formats=library+(child.id to child))
+        val new=root.copy(own=root.own+Field("walk","Walk","metric"))
+        val next=shelf.approved(new,"x")
+        val updated=next.formats.getValue(child.id)
+        assertEquals("Food",updated.rule)
+        assertEquals("Lunch",updated.fields.first{it.key=="time"}.label)
+        assertEquals("walk",updated.fields.last().key)
+        val blocked=next.approved(new.copy(own=new.own.dropLast(1)+Field("walk","Walk","metric",true),
+            sample=new.sample.map{it+("walk" to "10 min")}),"y")
+        assertEquals(updated,blocked.formats[child.id])
+        assertEquals(child.id,blocked.drafts.single().layout?.id)
+        assertTrue(runCatching{root.copy(parent=child.id).checkParent(shelf.formats)}.isFailure)
+    }
+    @Test fun unsupportedLayoutSurvivesAnUpgrade(){
+        val pending=root.copy(missing=listOf("Interactive map"))
+        val d=Proposal(layout=pending,feedback=listOf("Personal message"),pending=Turn("other","private"))
+        val next=Shelf.decode(Shelf(formats=library,drafts=listOf(d)).encode())
+        assertEquals(d,next.drafts.single())
+        assertTrue(runCatching{next.approved(pending,d.key)}.isFailure)
+        assertTrue(pending.handoff().contains("Interactive map"))
+        assertFalse(pending.handoff().contains("Fushimi"))
+        assertFalse(d.archive().body.contains("Personal message"))
+    }
+    @Test fun approvalAndBackupCommitTogether(){
+        val next=Shelf.decode(Shelf().approved(root,"new").encode())
+        val saved=next.formats.getValue(root.id)
+        val backup=next.writes.single{it.area=="Backups"}
+        assertEquals(saved,Format.parse(parseObject(backup.body.substringAfter("```json")).getJSONObject("layout"),true))
+        assertTrue(next.writes.any{it.area=="Instructions"})
+    }
+}
