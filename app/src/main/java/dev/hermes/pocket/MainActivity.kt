@@ -262,7 +262,7 @@ class MainActivity:ComponentActivity() {
                     }
                 }
                 Exchange(t,s.turns.getOrNull(i-1),if(t==last)s.activity else "",s.ready,{vm.check()},
-                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)},shelf.formats){
+                    s.reviewId==t.id,{retry -> vm.reviewLegacy(t.id,retry)},shelf.formats,s.previews[t.id]){
                     target=t.id
                     optimize=newId()
                 }
@@ -275,13 +275,14 @@ class MainActivity:ComponentActivity() {
             deck=false
             composer.requestFocus()
         }
-        if(!deck && s.options.isNotEmpty()) Suggestions(s.options) { item ->
+        if(!deck && s.options.isNotEmpty() && s.photos.isEmpty() && !s.photoLoading) Suggestions(s.options) { item ->
             if(item.value in listOf("/model","/new","/skills","/connectors","/vault","/setup","/compress") && !s.busy){
                 vm.send(item.value); draft=""; keyboard?.hide()
             } else draft=item.value+" "
         }
         Column(Modifier.padding(vertical=10.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Card)
             .border(1.dp,Line,RoundedCornerShape(26.dp)).padding(10.dp)){
+            if(s.photos.isNotEmpty() || s.photoLoading) PhotoDraft(s,vm)
             if(references.isNotEmpty()) MentionChips(references){ref ->
                 references=references-ref
             }
@@ -291,30 +292,44 @@ class MainActivity:ComponentActivity() {
                 else draft=text
             },Modifier.fillMaxWidth().focusRequester(composer).padding(horizontal=9.dp,vertical=9.dp),
                 cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=17.sp,lineHeight=23.sp),
-                maxLines=5,decorationBox={field-> Box { if(draft.isEmpty()) Text("Message Hermes",color=Muted,fontSize=17.sp); field() } })
+                readOnly=s.uploading,maxLines=5,decorationBox={field-> Box {
+                    if(draft.isEmpty()) Text(if(s.photos.isEmpty())"Message Hermes" else "Ask about the image…",color=Muted,fontSize=17.sp)
+                    field()
+                } })
             Row(verticalAlignment=Alignment.CenterVertically){
-                IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=draft.isEmpty() || draft.startsWith("/"),modifier=Modifier.semantics { contentDescription="Slash commands" }){
+                val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.photoLoading
+                PhotoPicker(vm,!s.uploading && !s.photoLoading && s.photos.size<MAX_PHOTOS && !draft.trimStart().startsWith("/"))
+                IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=s.photos.isEmpty() && (draft.isEmpty() || draft.startsWith("/")),modifier=Modifier.width(38.dp).semantics { contentDescription="Slash commands" }){
                     Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
                 }
-                IconButton({if(deck) deck=false else openMentions()},enabled=s.ready && references.size<5 && !draft.startsWith("/"),
-                    modifier=Modifier.semantics {contentDescription="Mention notes or skills"}){
+                IconButton({if(deck) deck=false else openMentions()},enabled=s.ready && !s.uploading && references.size<5 && !draft.startsWith("/"),
+                    modifier=Modifier.width(38.dp).semantics {contentDescription="Mention notes or skills"}){
                     Text("@",fontSize=21.sp,color=if(deck)Lime else Muted)
                 }
                 Box(Modifier.weight(1f)) {
-                    TextButton({vm.models()},enabled=s.ready && !s.busy){
-                        Text(s.model.substringAfterLast("/").ifBlank { "Model" },color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    TextButton({vm.models()},enabled=idle,contentPadding=PaddingValues(horizontal=3.dp)){
+                        Text(s.model.substringAfterLast("/").ifBlank { "Model" },Modifier.weight(1f,fill=false),color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
                     }
                 }
+                TextButton({vm.reasoning()},enabled=idle,contentPadding=PaddingValues(horizontal=6.dp),
+                    modifier=Modifier.widthIn(max=90.dp).semantics {contentDescription="Reasoning effort"}){
+                    Text(if(s.changingEffort)"…" else effortLabel(s.effort),maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
                 val stop=s.busy && last?.review==false
-                val enabled=s.ready && (if(stop) last!!.admission.isNotEmpty() else !s.busy && draft.isNotBlank())
+                val enabled=if(stop) s.ready && last!!.admission.isNotEmpty() else idle && (draft.isNotBlank() || s.photos.isNotEmpty())
                 SubmitButton(stop,enabled) {
                     if(stop) vm.stop() else {
                         val command=draft.trimStart().startsWith("/")
-                        vm.send(withReferences(draft,references))
-                        if(!command) references=emptyList()
+                        val message=withReferences(draft,references)
+                        if(s.photos.isNotEmpty()){
+                            vm.send(message){draft="";references=emptyList()}
+                        }else{
+                            vm.send(message)
+                            if(!command) references=emptyList()
+                            draft=""
+                        }
                         deck=false
-                        draft=""
                         keyboard?.hide()
                     }
                 }
@@ -324,7 +339,7 @@ class MainActivity:ComponentActivity() {
 }
 
 @Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,
-    canReview:Boolean,review:(Boolean)->Unit,formats:Map<String,Format>,optimize:()->Unit){
+    canReview:Boolean,review:(Boolean)->Unit,formats:Map<String,Format>,photos:List<android.graphics.Bitmap>?,optimize:()->Unit){
     var copy by remember(t.id){mutableStateOf("")}
     if(copy.isNotEmpty()) MessageActions(copy,{copy=""},optimize)
     var reviewing by remember(t.id,canReview){mutableStateOf(false)}
@@ -336,8 +351,13 @@ class MainActivity:ComponentActivity() {
         }
         if(t.question.isNotEmpty())Surface(Modifier.align(Alignment.End).padding(start=38.dp),
             shape=RoundedCornerShape(23.dp,23.dp,5.dp,23.dp),color=Color(0xFF283229)){
-            Text(t.question,Modifier.combinedClickable(onClick={},onLongClick={copy=t.question})
-                .padding(horizontal=17.dp,vertical=13.dp),fontSize=16.sp,lineHeight=23.sp)
+            Column(Modifier.combinedClickable(onClick={},onLongClick={copy=t.question}).padding(horizontal=17.dp,vertical=13.dp)){
+                if(t.photoCount>0)Row(Modifier.padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    if(photos.isNullOrEmpty())Text(if(t.photoCount==1)"1 image" else "${t.photoCount} images",color=Lime,fontSize=13.sp)
+                    else photos.forEach { Image(it.asImageBitmap(),"Attached image",Modifier.size(54.dp).clip(RoundedCornerShape(10.dp))) }
+                }
+                Text(t.question,fontSize=16.sp,lineHeight=23.sp)
+            }
         }
         if(t.question.isNotEmpty())Spacer(Modifier.height(20.dp))
         ThoughtLine(t,activity,ready)
@@ -409,6 +429,17 @@ class MainActivity:ComponentActivity() {
             } else if(panel.title=="Fresh context") {
                 Text(panel.note)
                 Button({vm.renew()},Modifier.padding(vertical=15.dp)){ Text("Start fresh") }
+            } else if(panel.title==EFFORT_PANEL){
+                Text(panel.note,color=Muted,fontSize=14.sp)
+                LazyColumn(contentPadding=PaddingValues(bottom=22.dp)){
+                    items(panel.items){item ->
+                        Column(Modifier.fillMaxWidth().clickable{vm.chooseEffort(item.value)}.padding(vertical=13.dp)){
+                            Text(item.title,color=if(item.value==s.effort)Lime else TextMain,fontWeight=FontWeight.SemiBold)
+                            Text(item.detail,color=Muted,fontSize=14.sp)
+                        }
+                        HorizontalDivider(color=Line)
+                    }
+                }
             } else if(panel.note.isNotEmpty()) SelectionContainer {
                 Text(panel.note,Modifier.verticalScroll(rememberScrollState()).padding(bottom=36.dp),color=Muted)
             } else {

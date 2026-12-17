@@ -79,7 +79,7 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
             if(path=="/api/auth/ws-ticket") req.post(ByteArray(0).toRequestBody())
             if(put!=null) req.put(put.toString().toRequestBody("application/json".toMediaType()))
             if(assignment!=null){
-                require(path=="/api/model/set")
+                require(path=="/api/model/set" || path==IMAGE_UPLOAD)
                 req.post(assignment.toString().toRequestBody("application/json".toMediaType()))
             }
             return execute(req)

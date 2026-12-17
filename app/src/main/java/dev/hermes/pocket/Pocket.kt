@@ -28,7 +28,10 @@ data class Screen(
     val error:String="", val needsLogin:Boolean=false, val pendingDraft:String="", val reviewId:String="",
     val tab:Tab=Tab.Chat,val capabilities:List<String> = emptyList(),val commands:Int=0,
     val skills:List<Skill> = emptyList(),val skillStatus:String="",val detail:Skill?=null,val skillBody:String="",
-    val setup:String="",val alerts:Boolean=false,val draftInsert:String=""
+    val setup:String="",val alerts:Boolean=false,val draftInsert:String="",
+    val photos:List<ChatPhoto> = emptyList(),val photoLoading:Boolean=false,val uploading:Boolean=false,
+    val previews:Map<String,List<android.graphics.Bitmap>> = emptyMap(),
+    val provider:String="",val effort:String="",val changingEffort:Boolean=false
 ) {
     val last get() = turns.lastOrNull()
     val busy get() = last?.busy==true
@@ -189,7 +192,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
     }
 
-    private fun runIO(block:()->Unit)=viewModelScope.launch(io) {
+    private fun runIO(block:suspend ()->Unit)=viewModelScope.launch(io) {
         try { block() } catch(e:Exception) {
             if(e is CancellationException) throw e
             offline(reason(e),e !is IllegalArgumentException && e !is PairingProblem && (e !is Status || e.code in 500..599 || e.code==429))
@@ -359,7 +362,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         socket=null
         callbacks.clear()
         early.clear()
-        s=s.copy(ready=false,challenge=null,status="Offline",activity="",options=emptyList(),reviewId="")
+        s=s.copy(ready=false,challenge=null,status="Offline",activity="",options=emptyList(),reviewId="",
+            changingEffort=false,panel=s.panel?.takeUnless { it.title==EFFORT_PANEL })
     }
     private fun offline(msg:String, retry:Boolean){
         disconnect()
@@ -471,11 +475,13 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         sequence=snapshot.getLong("last_sequence")
         generation=snapshot.getLong("execution_generation")
         revision=snapshot.getLong("revision")
-        val model=snapshot.optJSONObject("info")?.str("model").orEmpty().ifBlank { s.model }
+        val info=snapshot.optJSONObject("info") ?: obj()
+        val model=info.str("model").ifBlank { s.model }
         db["model"]=model
         handshake?.cancel()
         retries=0
-        s=s.copy(model=model,ready=true,status="Connected",challenge=snapshot.rows("prompts").firstOrNull(),error="")
+        s=s.copy(model=model,provider=info.str("provider"),effort=info.effectiveEffort(),ready=true,
+            status="Connected",challenge=snapshot.rows("prompts").firstOrNull(),error="")
         val buffered=early.toList()
         early.clear()
         s.last?.takeIf { it.busy }?.let { last ->
@@ -553,7 +559,12 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 s=s.copy(challenge=null)
                 watch()
             }
-            "session.info" -> if(p.str("model").isNotEmpty()) s=s.copy(model=p.str("model"))
+            "session.info" -> {
+                val model=p.str("model").ifBlank { s.model }
+                s=s.copy(model=model,provider=p.str("provider").ifBlank { s.provider },
+                    effort=if(p.has("reasoning_effort") || p.has("reasoning_effort_wire") || model!=s.model)
+                        p.effectiveEffort() else s.effort)
+            }
         }
         val t=s.last?.takeIf { it.busy } ?: return
         if(t.admission.isEmpty() && t.phase==Phase.Sending) { early.add(e); return }
@@ -581,11 +592,32 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(success) viewModelScope.launch(io){ delay(1750); if(s.last?.id==t.id) s=s.copy(success=false) }
     }
 
-    fun send(raw:String)=runIO {
-        val text=raw.trim()
-        if(!s.ready || s.busy || text.isBlank()) return@runIO
+    fun addPhoto(uri:Uri)=loadPhoto {readPhoto(getApplication<Application>().contentResolver,uri)}
+    internal fun loadPhoto(decode:()->ChatPhoto)=runIO {
+        if(s.photoLoading || s.uploading || s.photos.size>=MAX_PHOTOS)return@runIO
+        val owner=s.host
+        val preview=s.preview
+        s=s.copy(photoLoading=true,error="")
+        val photo=runCatching {
+            withContext(Dispatchers.IO){decode()}
+        }.getOrNull()
+        if(owner!=s.host || preview!=s.preview || !s.photoLoading)return@runIO
+        s=if(photo==null)s.copy(photoLoading=false,error="Couldn’t read this image. Try a JPEG or PNG under 24 MB.")
+            else s.copy(photoLoading=false,photos=s.photos+photo)
+    }
+    fun removePhoto(photo:ChatPhoto)=runIO {
+        if(!s.uploading)s=s.copy(photos=s.photos-photo)
+    }
+    fun send(raw:String,onPhotoSent:(()->Unit)?=null)=runIO {
+        val photos=s.photos
+        val text=raw.trim().ifBlank { if(photos.isNotEmpty())"Describe the attached images." else "" }
+        if(!s.ready || s.busy || s.uploading || s.photoLoading || s.changingEffort || text.isBlank()) return@runIO
         s=s.copy(options=emptyList(),error="")
         if(text.startsWith('/')){
+            if(photos.isNotEmpty()){
+                s=s.copy(error="Remove images before running a slash command.")
+                return@runIO
+            }
             when(text){
                 "/model" -> models()
                 "/skills" -> skills()
@@ -598,10 +630,36 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             }
             return@runIO
         }
-        val turn=Turn(session,text,epoch=epoch,cursor=sequence)
+        val attachments=mutableListOf<JSONObject>()
+        if(photos.isNotEmpty() && !s.preview){
+            val owner=socket
+            s=s.copy(uploading=true)
+            try {
+                for(photo in photos){
+                    val body=withContext(Dispatchers.Default){photo.uploadBody()}
+                    if(socket!==owner || !s.ready)throw java.io.IOException()
+                    // The Webapp's launch profile matches our socket. Its profile_id may be a path.
+                    attachments+=uploadedPhoto(network.api(IMAGE_UPLOAD,assignment=body))
+                }
+            }catch(e:Exception){
+                if(e is CancellationException)throw e
+                if(s.uploading)s=s.copy(error=when((e as? Status)?.code){
+                    413 -> "Image too large for this server. Remove it or pick a smaller one."
+                    401,403,404 -> "Image upload unavailable. Check Webapp access and sign-in. Message not sent."
+                    else -> "Image upload failed. Message not sent. Check your connection and try again."
+                })
+                return@runIO
+            }finally{ if(s.uploading)s=s.copy(uploading=false) }
+        }
+        val turn=Turn(session,text,epoch=epoch,cursor=sequence,photoCount=photos.size)
         update(turn)
+        if(photos.isNotEmpty()){
+            val previews=s.previews.entries.toList().takeLast(11).associate { it.key to it.value }
+            s=s.copy(photos=emptyList(),previews=previews+(turn.id to photos.map { it.thumbnail }))
+            if(onPhotoSent!=null)viewModelScope.launch(Dispatchers.Main){onPhotoSent()}
+        }
         if(s.preview){ simulate(turn); return@runIO }
-        submit(turn)
+        submit(turn,photos=attachments)
     }
     fun reviewLegacy(id:String,retry:Boolean)=runIO {
         val t=s.last ?: return@runIO
@@ -618,8 +676,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         update(corrected)
         submit(corrected,false)
     }
-    private fun submit(turn:Turn,includeFormats:Boolean=true){
-        val submission=turn.submission()
+    private fun submit(turn:Turn,includeFormats:Boolean=true,photos:List<JSONObject> = emptyList()){
+        val submission=turn.submission(photos)
         val instructions=formatInstructions(studio.ui.value.formats.values)
         if(instructions.isNotBlank() && includeFormats)
             submission.put("text",turn.question+"\n\n"+instructions)
@@ -689,8 +747,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     fun clearError()=runIO { s=s.copy(error="") }
     fun fresh()=runIO { if(!s.busy && s.ready) s=s.copy(panel=Panel("Fresh context",note="Keep every message here and start the next turn with a new model context.")) }
     fun renew()=runIO {
-        if(s.busy || !s.ready) return@runIO
-        s=s.copy(panel=null)
+        if(s.busy || !s.ready || s.uploading || s.changingEffort) return@runIO
+        s=s.copy(panel=null,effort="",provider="")
         session=if(s.preview) newId() else ""
         if(!s.preview) {
             db["create"]=newId()
@@ -700,6 +758,35 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     private fun show(title:String,items:List<Item>,empty:String){
         if(s.panel?.title==title) s=s.copy(panel=Panel(title,items,if(items.isEmpty()) empty else ""))
+    }
+    fun reasoning()=runIO {
+        if(!s.ready || s.busy || s.changingEffort || s.uploading)return@runIO
+        s=s.copy(panel=Panel(EFFORT_PANEL,note="Checking this model…"))
+        fun display(r:JSONObject?){
+            if(s.panel?.title!=EFFORT_PANEL)return
+            s=s.copy(panel=effortMenu(r,s.model,s.provider,s.effort))
+        }
+        if(s.preview)display(null)
+        else rpc("model.options",obj("session_id" to session,"include_unconfigured" to false)){display(it)}
+    }
+    fun chooseEffort(level:String)=runIO {
+        if(!s.ready || s.busy || s.changingEffort || s.uploading || s.panel?.title!=EFFORT_PANEL ||
+            s.panel?.items?.none { it.value==level }!=false)return@runIO
+        val selected=level.takeUnless { it=="reset" }.orEmpty()
+        s=s.copy(panel=null,error="")
+        if(s.preview){s=s.copy(effort=selected);return@runIO}
+        s=s.copy(changingEffort=true)
+        val expected=revision
+        rpc("session.mutate",reasoningChange(session,level,revision,generation)){r ->
+            if(r==null || r.optLong("revision",-1)<expected || !r.has("execution_generation") ||
+                r.str("operation")!="reasoning" || !r.has("effort") || r.str("effort")!=selected){
+                s=s.copy(changingEffort=false,error="Couldn’t confirm reasoning effort. Reconnect to check the model.")
+            }else{
+                revision=maxOf(revision,r.getLong("revision"))
+                generation=maxOf(generation,r.getLong("execution_generation"))
+                s=s.copy(changingEffort=false,effort=selected)
+            }
+        }
     }
     fun models(forProfile:Boolean=false)=runIO {
         val title=if(forProfile)"Default model" else "Models"
@@ -722,7 +809,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             return@runIO
         }
         s=s.copy(panel=null)
-        if(s.preview) { s=s.copy(model=item.title); return@runIO }
+        if(s.preview) { s=s.copy(model=item.title,effort=""); return@runIO }
         rpc("session.mutate",obj("session_id" to session,"request_id" to newId(),"operation" to "model",
             "expected_revision" to revision,"expected_generation" to generation,
             "payload" to obj("model" to item.title,"provider" to item.value))){ r ->
@@ -732,7 +819,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 revision=r.optLong("revision",revision)
                 generation=r.optLong("execution_generation",generation)
                 db["model"]=item.title
-                s=s.copy(model=item.title)
+                s=s.copy(model=item.title,provider=item.value,effort="")
             }
         }
     }

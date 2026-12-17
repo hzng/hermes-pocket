@@ -73,6 +73,9 @@ class GatewayTest {
     @Test fun chatTicketRefusalNamesStage()=scenario(false,refusal="/api/auth/ws-ticket")
     @Test fun upgradeRefusalNamesStage()=scenario(false,refusal="/api/ws")
     @Test fun explicitInvalidParamsIsNotAnAmbiguousSend()=scenario(false,refusal="prompt.submit")
+    @Test fun imageLostAckResumesWithoutReuploadOrDuplicate()=scenario(true,photos=true)
+    @Test fun failedImageUploadKeepsSelectionAndNeverSendsText()=scenario(false,photos=true,refusal=IMAGE_UPLOAD)
+    @Test fun reasoningChangeIsSessionScoped()=scenario(false,reasoning=true)
     @Test fun oldInvalidSendCanBeSetAsideWithoutSubmitting()=scenario(false,legacyRetry=false)
     @Test fun oldInvalidSendReusesOriginalRequestOnlyWhenAsked()=scenario(false,legacyRetry=true)
     private enum class Login { Return, Cancel, Expired }
@@ -133,7 +136,7 @@ class GatewayTest {
 
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
                          refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false,
-                         history:Boolean=false) = runBlocking {
+                         history:Boolean=false,photos:Boolean=false,reasoning:Boolean=false) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -147,6 +150,8 @@ class GatewayTest {
         server.useHttps(tls.sslSocketFactory(),false)
         val sid="local-mobile"
         val submitCount=AtomicInteger()
+        val uploads=AtomicInteger()
+        val mutations=AtomicInteger()
         val optimized=AtomicInteger()
         val saved=mutableListOf<String>()
         val toolCount=AtomicInteger()
@@ -164,6 +169,15 @@ class GatewayTest {
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher(){
             override fun dispatch(request:RecordedRequest):MockResponse {
                 val path=request.requestUrl!!.encodedPath
+                if(photos && path==IMAGE_UPLOAD){
+                    uploads.incrementAndGet()
+                    val data=JSONObject(request.body.readUtf8())
+                    if(request.method!="POST" || request.getHeader("Authorization")!="Bearer fake" ||
+                        data.str("filename")!="photo.jpg" || !data.str("data_url").startsWith("data:image/jpeg;base64,/9j/"))
+                        return MockResponse().setResponseCode(400)
+                    if(refusal==IMAGE_UPLOAD)return MockResponse().setResponseCode(413)
+                    return MockResponse().setBody(obj("ok" to true,"path" to "/cache/images/test.jpg","mime_type" to "image/jpeg").toString())
+                }
                 if(features && request.getHeader("Authorization")=="Bearer fake"){
                     if(path=="/api/skills" && request.requestUrl!!.query==null)
                         return MockResponse().setBody("""{"items":[{"name":"trip","enabled":true}]}""")
@@ -233,7 +247,18 @@ class GatewayTest {
                                         }
                                     "plugin.pocketnotes.vault" -> if(params.str("session_id")==sid && params.str("op")=="list")
                                         obj("vault" to "Travel","paths" to JSONArray().put("Trip.md")) else obj("error" to "invalid_path")
+                                    "session.mutate" -> {
+                                        if(!reasoning || params.str("operation")!="reasoning" ||
+                                            params.str("session_id")!=sid || params.optLong("expected_revision")!=1L ||
+                                            params.optLong("expected_generation")!=1L ||
+                                            params.getJSONObject("payload").str("effort")!="high")return
+                                        mutations.incrementAndGet()
+                                        obj("session_id" to sid,"revision" to 2,"execution_generation" to 2,
+                                            "operation" to "reasoning","effort" to "high")
+                                    }
                                     "model.options" -> obj("providers" to JSONArray().put(obj("slug" to "demo","name" to "Demo",
+                                        "capabilities" to obj("test-model" to obj("reasoning" to true,
+                                            "reasoning_efforts" to JSONArray(listOf("low","high")))),
                                         "models" to JSONArray().put("small").put("offline"),"unavailable_models" to JSONArray().put("offline"))))
                                     "connectors.list" -> obj("available" to true,"connectors" to JSONArray()
                                         .put(obj("connector" to "calendar","connected" to true)).put(obj("connector" to "mail","connected" to false)))
@@ -254,7 +279,10 @@ class GatewayTest {
                                         submitCount.incrementAndGet()
                                         submission=params.getString("submission_id")
                                         // v1.0.3 gateway/session_ingress_media.py::admit_attachments
-                                        if(params.has("attachments") || refusal=="prompt.submit"){
+                                        val photo=params.rows("attachments").singleOrNull()
+                                        if(photos && (photo?.str("path")!="/cache/images/test.jpg" ||
+                                            photo.str("mime")!="image/jpeg" || photo.length()!=2))return
+                                        if((!photos && params.has("attachments")) || refusal=="prompt.submit"){
                                             val fault=obj("code" to 4001,"message" to "invalid_params",
                                                 "data" to obj("reason" to "invalid_params"))
                                             webSocket.send(obj("jsonrpc" to "2.0","id" to frame.getString("id"),"error" to fault).toString())
@@ -399,7 +427,7 @@ class GatewayTest {
                 waitFor(first){it.status=="Offline"}
                 return@runBlocking
             }
-            if(refusal!=null){
+            if(refusal!=null && refusal!=IMAGE_UPLOAD){
                 val error=waitFor(first){it.error.isNotEmpty()}
                 val stage=when(refusal){
                     "/api/health" -> "Gateway health check"
@@ -454,6 +482,42 @@ class GatewayTest {
                 return@runBlocking
             }
             waitFor(first){it.ready}
+            if(reasoning){
+                first.reasoning()
+                val choices=waitFor(first){it.panel?.items?.isNotEmpty()==true}.panel!!.items
+                assertEquals(listOf("low","high","reset"),choices.map{it.value})
+                first.chooseEffort("high")
+                waitFor(first){it.effort=="high" && !it.changingEffort}
+                assertEquals(1,mutations.get())
+                assertEquals(0,submitCount.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
+            if(photos){
+                first.loadPhoto {
+                    val bitmap=android.graphics.Bitmap.createBitmap(2500,500,android.graphics.Bitmap.Config.ARGB_8888)
+                    val bytes=java.io.ByteArrayOutputStream()
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes)
+                    preparePhoto(bytes.toByteArray())
+                }
+                val selected=waitFor(first){it.photos.size==1}.photos.single()
+                assertEquals(180,selected.thumbnail.width)
+                assertEquals(0,uploads.get())
+                if(refusal==IMAGE_UPLOAD){
+                    first.send("Keep my caption")
+                    val failed=waitFor(first){it.error.contains("too large")}
+                    assertEquals(1,uploads.get())
+                    assertTrue(failed.turns.isEmpty())
+                    assertEquals(1,failed.photos.size)
+                    assertEquals(0,submitCount.get())
+                    first.removePhoto(selected)
+                    waitFor(first){it.photos.isEmpty()}
+                    first.foreground(false)
+                    waitFor(first){it.status=="Offline"}
+                    return@runBlocking
+                }
+            }
             first.send("Read my note")
             waitFor(first){ it.last!=null && (if(drop) !it.ready else it.last?.tools?.isNotEmpty()==true) }
             if(handoff){
@@ -485,6 +549,11 @@ class GatewayTest {
             } else {
             val result=waitFor(second){it.last?.phase==Phase.Done}
             assertEquals("One result",result.turns.single().answer)
+            if(photos){
+                assertEquals(1,uploads.get())
+                assertEquals(1,result.turns.single().photoCount)
+                assertFalse(result.turns.single().encode().contains("test.jpg"))
+            }
             assertEquals(submission,result.turns.single().id)
             assertEquals(1,result.turns.single().tools.size)
             assertEquals(1,submitCount.get())
