@@ -275,14 +275,14 @@ class MainActivity:ComponentActivity() {
             deck=false
             composer.requestFocus()
         }
-        if(!deck && s.options.isNotEmpty() && s.photos.isEmpty() && !s.photoLoading) Suggestions(s.options) { item ->
+        if(!deck && s.options.isNotEmpty() && s.attachmentCount==0 && !s.preparingAttachments) Suggestions(s.options) { item ->
             if(item.value in listOf("/model","/new","/skills","/connectors","/vault","/setup","/compress") && !s.busy){
                 vm.send(item.value); draft=""; keyboard?.hide()
             } else draft=item.value+" "
         }
         Column(Modifier.padding(vertical=10.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Card)
             .border(1.dp,Line,RoundedCornerShape(26.dp)).padding(10.dp)){
-            if(s.photos.isNotEmpty() || s.photoLoading) PhotoDraft(s,vm)
+            if(s.attachmentCount>0 || s.preparingAttachments) AttachmentDraft(s,vm)
             if(references.isNotEmpty()) MentionChips(references){ref ->
                 references=references-ref
             }
@@ -293,13 +293,13 @@ class MainActivity:ComponentActivity() {
             },Modifier.fillMaxWidth().focusRequester(composer).padding(horizontal=9.dp,vertical=9.dp),
                 cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=17.sp,lineHeight=23.sp),
                 readOnly=s.uploading,maxLines=5,decorationBox={field-> Box {
-                    if(draft.isEmpty()) Text(if(s.photos.isEmpty())"Message Hermes" else "Ask about the image…",color=Muted,fontSize=17.sp)
+                    if(draft.isEmpty()) Text(if(s.attachmentCount==0)"Message Hermes" else "Ask about the attachments…",color=Muted,fontSize=17.sp)
                     field()
                 } })
             Row(verticalAlignment=Alignment.CenterVertically){
-                val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.photoLoading
-                PhotoPicker(vm,MAX_PHOTOS-s.photos.size,!s.uploading && !s.photoLoading && !draft.trimStart().startsWith("/"))
-                IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=s.photos.isEmpty() && (draft.isEmpty() || draft.startsWith("/")),modifier=Modifier.width(38.dp).semantics { contentDescription="Slash commands" }){
+                val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.preparingAttachments
+                AttachmentPicker(vm,MAX_ATTACHMENTS-s.attachmentCount,!s.uploading && !s.preparingAttachments && !draft.trimStart().startsWith("/"))
+                IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=s.attachmentCount==0 && (draft.isEmpty() || draft.startsWith("/")),modifier=Modifier.width(38.dp).semantics { contentDescription="Slash commands" }){
                     Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
                 }
                 IconButton({if(deck) deck=false else openMentions()},enabled=s.ready && !s.uploading && references.size<5 && !draft.startsWith("/"),
@@ -314,12 +314,12 @@ class MainActivity:ComponentActivity() {
                 }
                 EffortButton(s.effort,s.changingEffort,idle){ vm.reasoning() }
                 val stop=s.busy && last?.review==false
-                val enabled=if(stop) s.ready && last!!.admission.isNotEmpty() else idle && (draft.isNotBlank() || s.photos.isNotEmpty())
+                val enabled=if(stop) s.ready && last!!.admission.isNotEmpty() else idle && (draft.isNotBlank() || s.attachmentCount>0)
                 SubmitButton(stop,enabled) {
                     if(stop) vm.stop() else {
                         val command=draft.trimStart().startsWith("/")
                         val message=withReferences(draft,references)
-                        if(s.photos.isNotEmpty()){
+                        if(s.attachmentCount>0){
                             vm.send(message){draft="";references=emptyList()}
                         }else{
                             vm.send(message)
@@ -352,6 +352,10 @@ class MainActivity:ComponentActivity() {
                 if(t.photoCount>0)Row(Modifier.padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     if(photos.isNullOrEmpty())Text(if(t.photoCount==1)"1 image" else "${t.photoCount} images",color=Lime,fontSize=13.sp)
                     else photos.forEach { Image(it.asImageBitmap(),"Attached image",Modifier.size(54.dp).clip(RoundedCornerShape(10.dp))) }
+                }
+                t.fileNames.forEach { name ->
+                    Text(name,color=Lime,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis,
+                        modifier=Modifier.padding(bottom=5.dp))
                 }
                 Text(t.question,fontSize=16.sp,lineHeight=23.sp)
             }

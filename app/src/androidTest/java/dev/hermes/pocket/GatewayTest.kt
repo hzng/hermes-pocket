@@ -1,6 +1,10 @@
 package dev.hermes.pocket
 
 import android.app.Application
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
@@ -14,6 +18,7 @@ import okhttp3.tls.HeldCertificate
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,6 +80,14 @@ class GatewayTest {
     @Test fun explicitInvalidParamsIsNotAnAmbiguousSend()=scenario(false,refusal="prompt.submit")
     @Test fun imageLostAckResumesWithoutReuploadOrDuplicate()=scenario(true,photos=true)
     @Test fun failedImageUploadKeepsSelectionAndNeverSendsText()=scenario(false,photos=true,refusal=IMAGE_UPLOAD)
+    @Test fun documentBatchUsesHermesFileReferencesWithoutResubmitting(){
+        assumeTrue(Build.VERSION.SDK_INT>=29)
+        scenario(true,documents=true)
+    }
+    @Test fun failedDocumentUploadKeepsDraftAndNeverSubmits(){
+        assumeTrue(Build.VERSION.SDK_INT>=29)
+        scenario(false,documents=true,refusal=FILE_UPLOAD)
+    }
     @Test fun reasoningChangeIsSessionScoped()=scenario(false,reasoning=true)
     @Test fun oldInvalidSendCanBeSetAsideWithoutSubmitting()=scenario(false,legacyRetry=false)
     @Test fun oldInvalidSendReusesOriginalRequestOnlyWhenAsked()=scenario(false,legacyRetry=true)
@@ -136,7 +149,8 @@ class GatewayTest {
 
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
                          refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false,
-                         history:Boolean=false,photos:Boolean=false,reasoning:Boolean=false) = runBlocking {
+                         history:Boolean=false,photos:Boolean=false,reasoning:Boolean=false,
+                         documents:Boolean=false) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -151,6 +165,15 @@ class GatewayTest {
         val sid="local-mobile"
         val submitCount=AtomicInteger()
         val uploads=AtomicInteger()
+        val documentUploads=AtomicInteger()
+        val documentAttaches=AtomicInteger()
+        val documentNames=listOf("Pocket test.pdf","Pocket test.csv")
+        val documentContents=listOf("%PDF-1.4\nPocket document fixture","Name,Cost\nTrain,24\n")
+        val deviceDocuments=mutableListOf<Uri>()
+        fun stagedDocument(index:Int)=obj("install_id" to "test-install",
+            "path" to "/home/test/uploads/web-test-$index","profile_home" to "/home/test")
+        fun referencePath(index:Int)="/home/test/attachments/${documentNames[index]}"
+        fun referenceText(index:Int)="@file:`${referencePath(index)}`"
         val photoCount=if(refusal==IMAGE_UPLOAD)1 else 3
         val mutations=AtomicInteger()
         val optimized=AtomicInteger()
@@ -170,6 +193,19 @@ class GatewayTest {
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher(){
             override fun dispatch(request:RecordedRequest):MockResponse {
                 val path=request.requestUrl!!.encodedPath
+                if(documents && path==FILE_UPLOAD){
+                    val index=documentUploads.getAndIncrement()
+                    val body=request.body.readUtf8()
+                    if(request.method!="POST" || request.getHeader("Authorization")!="Bearer fake" ||
+                        request.getHeader("Content-Type")?.startsWith("multipart/form-data; boundary=")!=true ||
+                        index !in documentNames.indices || !body.contains(documentContents[index]) ||
+                        !body.contains("name=\"file\"; filename=\"${documentNames[index]}\""))
+                        return MockResponse().setResponseCode(400)
+                    if(refusal==FILE_UPLOAD)return MockResponse().setResponseCode(413)
+                    val staged=stagedDocument(index)
+                    return MockResponse().setBody(obj("ok" to true,"path" to staged.str("path"),
+                        "staged_upload" to staged).toString())
+                }
                 if(photos && path==IMAGE_UPLOAD){
                     val number=uploads.incrementAndGet()
                     val data=JSONObject(request.body.readUtf8())
@@ -268,6 +304,14 @@ class GatewayTest {
                                         if(optimizer && params.strings("skills")==listOf("pocket-optimizer"))
                                             snapshot().put("session_id","optimization") else snapshot()
                                     }
+                                    "file.attach" -> {
+                                        val index=documentAttaches.getAndIncrement()
+                                        if(!documents || index !in documentNames.indices || params.str("session_id")!=sid ||
+                                            params.str("name")!=documentNames[index] ||
+                                            params.optJSONObject("staged_upload")?.toString()!=stagedDocument(index).toString())return
+                                        obj("attached" to true,"ref_path" to referencePath(index),
+                                            "ref_text" to referenceText(index))
+                                    }
                                     "prompt.submit" -> {
                                         if(optimizer && params.str("session_id")=="optimization"){
                                             optimized.incrementAndGet()
@@ -281,6 +325,8 @@ class GatewayTest {
                                         submission=params.getString("submission_id")
                                         // v1.0.3 gateway/session_ingress_media.py::admit_attachments
                                         val attachments=params.rows("attachments")
+                                        if(documents && params.str("text")!=
+                                            referenceText(0)+"\n"+referenceText(1)+"\n\nRead my note")return
                                         if(photos && (attachments.size!=photoCount || attachments.withIndex().any { (index,photo) ->
                                             photo.str("path")!="/cache/images/photo-${index+1}.jpg" ||
                                                 photo.str("mime")!="image/jpeg" || photo.length()!=2
@@ -430,7 +476,7 @@ class GatewayTest {
                 waitFor(first){it.status=="Offline"}
                 return@runBlocking
             }
-            if(refusal!=null && refusal!=IMAGE_UPLOAD){
+            if(refusal!=null && refusal !in listOf(IMAGE_UPLOAD,FILE_UPLOAD)){
                 val error=waitFor(first){it.error.isNotEmpty()}
                 val stage=when(refusal){
                     "/api/health" -> "Gateway health check"
@@ -511,7 +557,7 @@ class GatewayTest {
                 }
                 val draft=waitFor(first){it.photos.size==photoCount}
                 assertTrue(draft.photos.all { it.thumbnail.width==180 })
-                assertEquals(selection.take(MAX_PHOTOS),decoded)
+                assertEquals(selection.take(MAX_ATTACHMENTS),decoded)
                 if(photoCount>1){
                     assertTrue(draft.error.contains("couldn’t be read"))
                     assertTrue(draft.error.contains("up to 4"))
@@ -526,6 +572,32 @@ class GatewayTest {
                     assertEquals(0,submitCount.get())
                     first.removePhoto(draft.photos.single())
                     waitFor(first){it.photos.isEmpty()}
+                    first.foreground(false)
+                    waitFor(first){it.status=="Offline"}
+                    return@runBlocking
+                }
+            }
+            if(documents){
+                for((index,name) in documentNames.withIndex()){
+                    val uri=requireNotNull(app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME,name)
+                            put(MediaStore.MediaColumns.MIME_TYPE,if(index==0)"application/pdf" else "text/csv")
+                        }))
+                    deviceDocuments+=uri
+                    requireNotNull(app.contentResolver.openOutputStream(uri)).use { it.write(documentContents[index].toByteArray()) }
+                }
+                first.addFiles(deviceDocuments)
+                val draft=waitFor(first){it.files.size==2}
+                assertEquals(documentNames,draft.files.map{it.name})
+                assertEquals(0,documentUploads.get())
+                if(refusal==FILE_UPLOAD){
+                    first.send("Keep my question")
+                    val failed=waitFor(first){it.error.contains("too large")}
+                    assertEquals(documentNames,failed.files.map{it.name})
+                    assertTrue(failed.turns.isEmpty())
+                    assertEquals(0,documentAttaches.get())
+                    assertEquals(0,submitCount.get())
                     first.foreground(false)
                     waitFor(first){it.status=="Offline"}
                     return@runBlocking
@@ -562,6 +634,13 @@ class GatewayTest {
             } else {
             val result=waitFor(second){it.last?.phase==Phase.Done}
             assertEquals("One result",result.turns.single().answer)
+            if(documents){
+                assertEquals(documentNames,result.turns.single().fileNames)
+                assertEquals("Read my note",result.turns.single().question)
+                assertFalse(result.turns.single().encode().contains("/home/test/"))
+                assertEquals(2,documentUploads.get())
+                assertEquals(2,documentAttaches.get())
+            }
             if(photos){
                 assertEquals(photoCount,uploads.get())
                 assertEquals(photoCount,result.turns.single().photoCount)
@@ -579,6 +658,7 @@ class GatewayTest {
             waitFor(second){it.status=="Offline"}
             reopened.close()
         } finally {
+            deviceDocuments.forEach { app.contentResolver.delete(it,null,null) }
             db.close()
             server.shutdown()
             app.deleteDatabase(file)

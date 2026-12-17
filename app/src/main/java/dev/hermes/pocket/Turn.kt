@@ -23,22 +23,25 @@ data class Turn(
     val answer:String="", val tools:List<String> = emptyList(),
     val generation:Long = -1, val epoch:String="", val cursor:Long=0,
     val at:Long=System.currentTimeMillis(), val legacyEmptyAttachments:Boolean=false,
-    val photoCount:Int=0
+    val photoCount:Int=0, val fileNames:List<String> = emptyList()
 ) {
     val busy get() = phase != Phase.Done && phase != Phase.Failed && phase != Phase.SetAside
     val review get() = phase == Phase.Unconfirmed || phase == Phase.Unknown
     val legacyCandidate get()=legacyEmptyAttachments && phase==Phase.Unconfirmed && admission.isBlank() &&
-        generation<0 && answer.isBlank() && tools.isEmpty()
+        generation<0 && answer.isBlank() && tools.isEmpty() && fileNames.isEmpty()
     fun encode() = obj("session" to session,"question" to question,"id" to id,"admission" to admission,
         "phase" to phase.name,"answer" to answer,"tools" to JSONArray(tools),"generation" to generation,
         "epoch" to epoch,"cursor" to cursor,"at" to at,"legacyEmptyAttachments" to legacyEmptyAttachments)
-        .apply { if(photoCount>0)put("photoCount",photoCount) }.toString()
+        .apply {
+            if(photoCount>0)put("photoCount",photoCount)
+            if(fileNames.isNotEmpty())put("fileNames",JSONArray(fileNames))
+        }.toString()
     companion object {
         fun decode(raw:String) = with(JSONObject(raw)) {
             Turn(getString("session"),getString("question"),getString("id"),str("admission"),
                 Phase.valueOf(getString("phase")),str("answer"),strings("tools"),
                 getLong("generation"),str("epoch"),getLong("cursor"),getLong("at"),
-                optBoolean("legacyEmptyAttachments",true),optInt("photoCount",0))
+                optBoolean("legacyEmptyAttachments",true),optInt("photoCount",0),strings("fileNames").take(MAX_ATTACHMENTS))
         }
     }
     // v1.0.3 gateway/session_ingress_media.py rejects an explicitly empty attachments list.

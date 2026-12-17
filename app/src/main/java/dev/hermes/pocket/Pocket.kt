@@ -29,10 +29,12 @@ data class Screen(
     val tab:Tab=Tab.Chat,val capabilities:List<String> = emptyList(),val commands:Int=0,
     val skills:List<Skill> = emptyList(),val skillStatus:String="",val detail:Skill?=null,val skillBody:String="",
     val setup:String="",val alerts:Boolean=false,val draftInsert:String="",
-    val photos:List<ChatPhoto> = emptyList(),val photoLoading:Boolean=false,val uploading:Boolean=false,
+    val photos:List<ChatPhoto> = emptyList(),val preparingAttachments:Boolean=false,val uploading:Boolean=false,
+    val files:List<ChatFile> = emptyList(),
     val previews:Map<String,List<android.graphics.Bitmap>> = emptyMap(),
     val provider:String="",val effort:String="",val changingEffort:Boolean=false
 ) {
+    val attachmentCount get() = photos.size + files.size
     val last get() = turns.lastOrNull()
     val busy get() = last?.busy==true
     val mood get() = when {
@@ -117,9 +119,9 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private val early=mutableListOf<JSONObject>()
     private val callbacks=mutableMapOf<String,(JSONObject?)->Unit>()
     private val formatScope=CoroutineScope(viewModelScope.coroutineContext+io)
-    private val formatRequests=mutableMapOf<String,CompletableDeferred<JSONObject>>()
-    internal val studio=FormatStudio(db,formatScope,::formatCall)
-    private val timeline=Timeline(db,::formatCall)
+    private val pendingResults=mutableMapOf<String,CompletableDeferred<JSONObject>>()
+    internal val studio=FormatStudio(db,formatScope,::awaitResult)
+    private val timeline=Timeline(db,::awaitResult)
     private var syncJob:Job?=null
     private var pageJob:Job?=null
 
@@ -176,19 +178,19 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
     }
 
-    // Independent deadlines keep a slow plugin from interrupting chat.
-    private suspend fun formatCall(method:String,params:JSONObject):JSONObject {
+    // A timeout here only fails the operation waiting for this result.
+    private suspend fun awaitResult(method:String,params:JSONObject):JSONObject {
         check(s.ready && !s.preview)
         val id=newId()
         val response=CompletableDeferred<JSONObject>()
-        formatRequests[id]=response
+        pendingResults[id]=response
         try {
             val frame=obj("jsonrpc" to "2.0","id" to id,"method" to method,"params" to params)
             check(socket?.send(frame.toString())==true)
             val received=withTimeoutOrNull(30000){response.await()} ?: error("timeout")
             return received.optJSONObject("result") ?: error("rpc")
         }finally{
-            formatRequests.remove(id)
+            pendingResults.remove(id)
         }
     }
 
@@ -351,8 +353,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         pageJob?.cancel()
         s=s.copy(syncingHistory=false,paging=false,archiveStatus="Waiting for the Pi")
         studio.disconnect()
-        formatRequests.values.forEach { it.cancel() }
-        formatRequests.clear()
+        pendingResults.values.forEach { it.cancel() }
+        pendingResults.clear()
         notes.interrupted()
         reconnect?.cancel()
         handshake?.cancel()
@@ -417,7 +419,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     private fun receive(frame:JSONObject){
         if(frame.str("method")!="event"){
-            formatRequests.remove(frame.str("id"))?.let{ it.complete(frame); return }
+            pendingResults.remove(frame.str("id"))?.let{ it.complete(frame); return }
             callbacks.remove(frame.str("id"))?.invoke(frame)
             return
         }
@@ -596,19 +598,32 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         loadPhotos(uris.distinct()) { uri -> readPhoto(getApplication<Application>().contentResolver,uri) }
     }
 
-    private var photoBatch=0L
+    fun addFiles(uris:List<Uri>){
+        loadAttachments(uris.distinct(),{ uri -> readChatFile(getApplication<Application>().contentResolver,uri) },
+            "Some files couldn’t be added. Select readable files up to $MAX_FILE_MIB MiB each.") { added ->
+            copy(files=files+added)
+        }
+    }
 
-    internal fun <T> loadPhotos(selection:List<T>,decode:(T)->ChatPhoto)=runIO {
-        val remaining=MAX_PHOTOS-s.photos.size
-        if(selection.isEmpty() || s.photoLoading || s.uploading || remaining<=0)return@runIO
-        val batch=++photoBatch
+    private var attachmentBatch=0L
+
+    internal fun <T> loadPhotos(selection:List<T>,decode:(T)->ChatPhoto) =
+        loadAttachments(selection,decode,"Some images couldn’t be read. Try a JPEG or PNG under 24 MB.") { added ->
+            copy(photos=photos+added)
+        }
+
+    private fun <T,A> loadAttachments(selection:List<T>,decode:(T)->A,readError:String,
+                                    append:Screen.(List<A>)->Screen)=runIO {
+        val remaining=MAX_ATTACHMENTS-s.attachmentCount
+        if(selection.isEmpty() || s.preparingAttachments || s.uploading || remaining<=0)return@runIO
+        val batch=++attachmentBatch
         val owner=s.host
         val preview=s.preview
         // Android's document picker fallback can return more than the requested limit.
         val accepted=selection.take(remaining)
-        s=s.copy(photoLoading=true,error="")
+        s=s.copy(preparingAttachments=true,error="")
         // Decode sequentially to limit the number of full-size images in memory.
-        val photos=withContext(Dispatchers.IO){
+        val prepared=withContext(Dispatchers.IO){
             accepted.mapNotNull { source ->
                 ensureActive()
                 try { decode(source) } catch(e:Exception) {
@@ -617,24 +632,35 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 }
             }
         }
-        if(batch!=photoBatch || owner!=s.host || preview!=s.preview || !s.photoLoading)return@runIO
+        if(batch!=attachmentBatch || owner!=s.host || preview!=s.preview || !s.preparingAttachments)return@runIO
         val error=buildList {
-            if(photos.size<accepted.size)add("Some images couldn’t be read. Try a JPEG or PNG under 24 MB.")
-            if(selection.size>accepted.size)add("Pocket can attach up to $MAX_PHOTOS images per message.")
+            if(prepared.size<accepted.size)add(readError)
+            if(selection.size>accepted.size)add("Pocket can attach up to $MAX_ATTACHMENTS items per message.")
         }.joinToString(" ")
-        s=s.copy(photoLoading=false,photos=s.photos+photos,error=error)
+        s=s.append(prepared).copy(preparingAttachments=false,error=error)
     }
     fun removePhoto(photo:ChatPhoto)=runIO {
         if(!s.uploading)s=s.copy(photos=s.photos-photo)
     }
-    fun send(raw:String,onPhotoSent:(()->Unit)?=null)=runIO {
+    fun removeFile(file:ChatFile)=runIO {
+        if(!s.uploading)s=s.copy(files=s.files-file)
+    }
+    fun send(raw:String,onAttachmentsSent:(()->Unit)?=null)=runIO {
         val photos=s.photos
-        val text=raw.trim().ifBlank { if(photos.isNotEmpty())"Describe the attached images." else "" }
-        if(!s.ready || s.busy || s.uploading || s.photoLoading || s.changingEffort || text.isBlank()) return@runIO
+        val files=s.files
+        val hasAttachments=s.attachmentCount>0
+        val text=raw.trim().ifBlank {
+            when {
+                files.isNotEmpty() -> "Summarize the attached files."
+                photos.isNotEmpty() -> "Describe the attached images."
+                else -> ""
+            }
+        }
+        if(!s.ready || s.busy || s.uploading || s.preparingAttachments || s.changingEffort || text.isBlank()) return@runIO
         s=s.copy(options=emptyList(),error="")
         if(text.startsWith('/')){
-            if(photos.isNotEmpty()){
-                s=s.copy(error="Remove images before running a slash command.")
+            if(hasAttachments){
+                s=s.copy(error="Remove attachments before running a slash command.")
                 return@runIO
             }
             when(text){
@@ -650,35 +676,50 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             return@runIO
         }
         val attachments=mutableListOf<JSONObject>()
-        if(photos.isNotEmpty() && !s.preview){
+        val fileRefs=mutableListOf<String>()
+        if(hasAttachments && !s.preview){
             val owner=socket
+            val targetSession=session
+            fun checkDestination(){
+                if(socket!==owner || session!=targetSession || !s.ready || s.busy)throw java.io.IOException()
+            }
             s=s.copy(uploading=true)
             try {
+                val resolver=getApplication<Application>().contentResolver
+                for(file in files){
+                    checkDestination()
+                    val staged=stagedFile(network.uploadFile(file.uploadBody(resolver)))
+                    checkDestination()
+                    fileRefs+=fileReference(awaitResult("file.attach",
+                        obj("session_id" to targetSession,"name" to file.name,"staged_upload" to staged)))
+                }
                 for(photo in photos){
                     val body=withContext(Dispatchers.Default){photo.uploadBody()}
-                    if(socket!==owner || !s.ready)throw java.io.IOException()
+                    checkDestination()
                     // The Webapp's launch profile matches our socket. Its profile_id may be a path.
                     attachments+=uploadedPhoto(network.api(IMAGE_UPLOAD,assignment=body))
                 }
+                checkDestination()
             }catch(e:Exception){
-                if(e is CancellationException)throw e
-                if(s.uploading)s=s.copy(error=when((e as? Status)?.code){
-                    413 -> "Image too large for this server. Remove it or pick a smaller one."
-                    401,403,404 -> "Image upload unavailable. Check Webapp access and sign-in. Message not sent."
-                    else -> "Image upload failed. Message not sent. Check your connection and try again."
+                currentCoroutineContext().ensureActive()
+                if(s.uploading)s=s.copy(error=when {
+                    e is FileTooLarge -> "Files can be up to $MAX_FILE_MIB MiB each. Message not sent."
+                    e is Status && e.code==413 -> "Attachment is too large for this server. Message not sent."
+                    e is Status && e.code in listOf(401,403,404) -> "Upload unavailable. Check Webapp access and sign-in. Message not sent."
+                    else -> "Couldn’t attach everything. Your draft is still here. Check the connection and try again."
                 })
                 return@runIO
             }finally{ if(s.uploading)s=s.copy(uploading=false) }
         }
-        val turn=Turn(session,text,epoch=epoch,cursor=sequence,photoCount=photos.size)
+        val turn=Turn(session,text,epoch=epoch,cursor=sequence,photoCount=photos.size,fileNames=files.map { it.name })
         update(turn)
-        if(photos.isNotEmpty()){
+        if(hasAttachments){
             val previews=s.previews.entries.toList().takeLast(11).associate { it.key to it.value }
-            s=s.copy(photos=emptyList(),previews=previews+(turn.id to photos.map { it.thumbnail }))
-            if(onPhotoSent!=null)viewModelScope.launch(Dispatchers.Main){onPhotoSent()}
+            s=s.copy(photos=emptyList(),files=emptyList(),previews=previews+(turn.id to photos.map { it.thumbnail }))
+            if(onAttachmentsSent!=null)viewModelScope.launch(Dispatchers.Main){onAttachmentsSent()}
         }
         if(s.preview){ simulate(turn); return@runIO }
-        submit(turn,photos=attachments)
+        submit(turn,photos=attachments,fileRefs=fileRefs)
     }
     fun reviewLegacy(id:String,retry:Boolean)=runIO {
         val t=s.last ?: return@runIO
@@ -695,11 +736,13 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         update(corrected)
         submit(corrected,false)
     }
-    private fun submit(turn:Turn,includeFormats:Boolean=true,photos:List<JSONObject> = emptyList()){
+    private fun submit(turn:Turn,includeFormats:Boolean=true,photos:List<JSONObject> = emptyList(),
+                       fileRefs:List<String> = emptyList()){
         val submission=turn.submission(photos)
         val instructions=formatInstructions(studio.ui.value.formats.values)
-        if(instructions.isNotBlank() && includeFormats)
-            submission.put("text",turn.question+"\n\n"+instructions)
+        val wireText=listOf(fileRefs.joinToString("\n"),turn.question,if(includeFormats)instructions else "")
+            .filter(String::isNotBlank).joinToString("\n\n")
+        submission.put("text",wireText)
         rpc("prompt.submit",submission,onError={ error ->
             val rejected=turn.rejected(error)
             if(rejected==null) offline("Checking delivery…",true)

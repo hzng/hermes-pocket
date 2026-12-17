@@ -11,7 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
-internal const val MAX_PHOTOS=4
+internal const val MAX_ATTACHMENTS=4
 private const val INPUT_LIMIT=24*1024*1024
 private const val MAX_EDGE=2048
 
