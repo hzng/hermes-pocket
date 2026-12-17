@@ -20,34 +20,63 @@ import kotlinx.coroutines.launch
 
 // React Bits Spotlight Card and Animated List-inspired emphasis. The light is
 // static and only four rows are measured at a time, even for long comparisons.
-@Composable internal fun FlightTable(rows:List<Values>) {
+@Composable internal fun ReplyTable(layout:Format,rows:List<Values>) {
+    val flight=layout.id==Flights.id
+    val columns=remember(layout,rows){ if(flight) Flights.fields else GeneralTable.columns(layout,rows) }
+    val labels=columns.map { it.label }
     val scroll=rememberScrollState()
     val scope=rememberCoroutineScope()
-    val atRight by remember { derivedStateOf { scroll.value > scroll.maxValue/2 } }
+    val atRight by remember(flight) { derivedStateOf {
+        if(flight) scroll.value > scroll.maxValue/2 else !scroll.canScrollForward
+    } }
     var page by rememberSaveable(rows.hashCode()){ mutableIntStateOf(0) }
     val start=page*4
-    val visible=remember(rows,page){ rows.drop(start).take(4).map(Flights::cells) }
+    val visible=remember(rows,page,columns){
+        rows.drop(start).take(4).map { if(flight) Flights.cells(it) else tableCells(columns,it) }
+    }
     val shape=RoundedCornerShape(18.dp)
     val sheen=remember { Brush.linearGradient(listOf(Color(0xFF2F402A),Card,Card)) }
 
     Column(Modifier.fillMaxWidth().clip(shape).background(Card).border(1.dp,Line,shape)){
         Row(Modifier.fillMaxWidth().background(sheen).padding(horizontal=14.dp,vertical=13.dp),
             verticalAlignment=Alignment.CenterVertically){
-            Text("✈",color=Lime,fontSize=20.sp)
+            if(flight) Text("✈",color=Lime,fontSize=20.sp)
+            else Canvas(Modifier.size(18.dp)){
+                val cell=size.width/3
+                for(i in 0..2) for(j in 0..2) drawRoundRect(
+                    color=if(i==0 || j==0)Lime else Lime.copy(alpha=.42f),
+                    topLeft=androidx.compose.ui.geometry.Offset(cell*i,cell*j),
+                    size=androidx.compose.ui.geometry.Size(cell*.76f,cell*.76f),
+                    cornerRadius=androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+            }
             Spacer(Modifier.width(9.dp))
-            Text("Flight comparison",Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-            Text(if(rows.size==1)"1 flight" else "${rows.size} flights",fontSize=12.sp,color=Muted)
+            Text(if(flight)"Flight comparison" else "Table",Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+            val count=if(flight) {
+                if(rows.size==1)"1 flight" else "${rows.size} flights"
+            } else {
+                (if(rows.size==1)"1 row" else "${rows.size} rows")+" · "+
+                    (if(columns.size==1)"1 column" else "${columns.size} columns")
+            }
+            Text(count,fontSize=12.sp,color=Muted)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()){
             val scale=LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val wide=maxWidth>=650.dp*scale
-            // On phones, both ends of the swipe land on complete columns.
-            val unit=if(wide) maxWidth/1.75f else maxWidth.coerceAtLeast(324.dp*scale)
-            val widths=listOf(.25f,.20f,.20f,.35f,.38f,.37f).map { unit*it }
+            val widths=if(flight){
+                val wide=maxWidth>=650.dp*scale
+                val unit=if(wide) maxWidth/1.75f else maxWidth.coerceAtLeast(324.dp*scale)
+                listOf(.25f,.20f,.20f,.35f,.38f,.37f).map { unit*it }
+            }else{
+                val slots=(maxWidth/(100.dp*scale)).toInt().coerceAtLeast(2).coerceAtMost(columns.size)
+                // Allocate whole pixels, so rounding never adds a phantom scroll affordance.
+                with(LocalDensity.current){
+                    val pixels=maxWidth.roundToPx()
+                    List(columns.size){ i -> (pixels/slots+if(i==0)pixels%slots else 0).toDp() }
+                }
+            }
             Column(Modifier.horizontalScroll(scroll)){
-                FlightRow(Flights.fields.map{it.label}, widths, scroll, header=true)
+                TableRow(labels,labels,widths,scroll,header=true)
                 visible.forEachIndexed { index, values ->
-                    FlightRow(values, widths, scroll, shaded=index%2==1)
+                    TableRow(values,labels,widths,scroll,shaded=index%2==1)
                 }
             }
         }
@@ -64,8 +93,19 @@ import kotlinx.coroutines.launch
                         size=androidx.compose.ui.geometry.Size(thumb,size.height))
                 }
                 Spacer(Modifier.width(16.dp))
-                TextButton({scope.launch { scroll.scrollTo(if(atRight)0 else scroll.maxValue) }}){
-                    Text(if(atRight)"←  Show route" else "Show arrivals  →")
+                TextButton({scope.launch {
+                    val total=scroll.viewportSize+scroll.maxValue
+                    val cell=(total/columns.size).coerceAtLeast(1)
+                    val step=(scroll.viewportSize/cell-1).coerceAtLeast(1)
+                    scroll.scrollTo(when {
+                        atRight -> 0
+                        flight -> scroll.maxValue
+                        else -> (scroll.value/cell+step)*cell
+                    })
+                }}){
+                    Text(if(flight) {
+                        if(atRight)"←  Show route" else "Show arrivals  →"
+                    }else if(atRight)"←  First columns" else "More columns  →")
                 }
             }
         }
@@ -81,7 +121,10 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable private fun FlightRow(values:List<String>,widths:List<Dp>,scroll:ScrollState,
+internal fun tableCells(columns:List<Field>,row:Values) =
+    columns.map { row[it.key]?.takeIf(String::isNotBlank) ?: "—" }
+
+@Composable private fun TableRow(values:List<String>,labels:List<String>,widths:List<Dp>,scroll:ScrollState,
                                   header:Boolean=false,shaded:Boolean=false){
     val fill=when {
         header -> Color(0xFF303732)
@@ -91,7 +134,7 @@ import kotlinx.coroutines.launch
     Row(Modifier.height(IntrinsicSize.Min).clearAndSetSemantics {
         if(header)heading()
         contentDescription=if(header)values.joinToString() else values.mapIndexed { i,value ->
-            Flights.fields[i].label+" "+(if(value=="—")"unavailable" else value)
+            labels[i]+" "+(if(value=="—")"unavailable" else value)
         }.joinToString()
     }){
         values.forEachIndexed { index,value ->

@@ -182,6 +182,7 @@ internal class FormatStudio(
             val sample=current.layout ?: when {
                 message.contains("flight",true) -> Flights.example()
                 message.contains("timeline",true) -> Transit.example()
+                message.contains("table",true) -> GeneralTable.example()
                 else -> demoFormat()
             }
             val next=if(message.contains("interactive map",true))sample.copy(missing=listOf("Interactive map of all destinations"))

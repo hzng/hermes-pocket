@@ -60,6 +60,9 @@ class FormatStudioTest {
     @Test fun flightDraftSurvivesUpgradeAndAwaitsApproval() =
         verifyUpgrade(Flights.example().copy(missing=listOf(Flights.capability)),"v0.5.5")
 
+    @Test fun generalTableDraftSurvivesUpgradeAndAwaitsApproval() =
+        verifyUpgrade(GeneralTable.example().copy(missing=GeneralTable.capabilities),"v0.5.7")
+
     private fun verifyUpgrade(layout:Format,oldCatalog:String) = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val name="transit-${newId()}.db"

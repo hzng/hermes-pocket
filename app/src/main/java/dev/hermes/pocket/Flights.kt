@@ -29,7 +29,7 @@ internal object Flights {
     fun supports(request:String) = capability.trimEnd('.').equals(request.trim().trimEnd('.'),true)
 
     // Look up by key, never by JSON insertion order or by the index of a present value.
-    fun cells(row:Values) = fields.map { row[it.key]?.takeIf(String::isNotBlank) ?: "—" }
+    fun cells(row:Values) = tableCells(fields,row)
 
     fun example() = Format(id, "Flight comparison", "", rule, fields, fields, listOf(
         mapOf("flight" to "HP 214", "origin" to "SFO", "destination" to "SEA",

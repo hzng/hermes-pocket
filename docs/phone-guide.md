@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.7 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.7/HermesPocket-v0.5.7.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.8 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.8/HermesPocket-v0.5.8.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -77,6 +77,14 @@ Ask Hermes to compare flights in a table. Swipe sideways or tap **Show arrivals*
 
 For a fictional example, enter **flights** in Optimize Agent in offline preview.
 
+### General tables
+
+Open **Library → Formats → Implemented** and find `general.table.v1`. Tap **Needs approval**, review the sample and tap **Apply format** with the feedback box empty. Installing the update keeps the draft for your review. To see a sample without a server, enter **table** in Optimize Agent in offline preview.
+
+Try asking “Compare single, day and weekly transit passes in a table with price, validity and routes.” Pocket pins the first column as you swipe. Tap **More columns** to move across and **Next** to see the next four rows. A dash fills a missing cell. A column disappears only if every row leaves it empty.
+
+Pocket asks Hermes to end the Markdown reply with a matching table. Its headings label the numbered fields in that answer. If the headings are missing or the table dimensions differ, Pocket uses the saved field labels. The format supports 1–12 columns and up to 40 rows. **Show original** opens the Markdown. Pocket displays Markdown directly for incomplete or invalid data.
+
 ### Manage formats
 
 **Library → Formats** groups cards by the full format ID, such as `travel.transit.timeline.v1`. Each draft also has its own short code at the top of the card and in the editor. You can distinguish several drafts for the same format even when their titles match.
@@ -107,8 +115,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.7/pocketnotes-v0.5.7.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.7.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.7.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.8/pocketnotes-v0.5.8.pyz
+echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.8.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.8.pyz
 ```
 
 3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).
