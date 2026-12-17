@@ -67,4 +67,42 @@ class FormatsTest {
         assertEquals(saved,Format.parse(parseObject(backup.body.substringAfter("```json")).getJSONObject("layout"),true))
         assertTrue(next.writes.any{it.area=="Instructions"})
     }
+    @Test fun savedTimelineDraftGetsPromptWithoutAnotherHermesRequest(){
+        val shelf = Shelf.decode("""
+            {"formats":[],"seen":{},"writes":[],"drafts":[{
+              "key":"saved","revision":"old","session":"existing","request":"prior",
+              "layout":{"id":"travel.itinerary.v1","title":"Trip","parent":"","rule":"Timed legs",
+                "fields":[{"key":"origin","kind":"title"},{"key":"arrival","kind":"text"}],
+                "sample":[{"origin":"Private station","arrival":"12:17"}],
+                "missing":["Vertical timeline with stops and times"]}
+            }]}
+        """.trimIndent())
+        val draft = shelf.drafts.single()
+        val layout = requireNotNull(draft.layout)
+        assertNull(draft.pending)
+        assertFalse(layout.ready)
+        val prompt = layout.handoff()
+        assertTrue(prompt.contains("travel.itinerary.v1"))
+        assertTrue(prompt.contains("Vertical timeline with stops and times"))
+        assertTrue(prompt.contains("<arrival>"))
+        assertFalse(prompt.contains("Private station"))
+        assertFalse(prompt.contains("12:17"))
+    }
+    @Test fun promptIncludesTheDisplayedFormatAndInheritedFieldsWithoutSampleValues(){
+        val child = root.copy(id="places.food.v1", parent=root.id, rule="Dining",
+            own=listOf(Field("menu","Menu","link"))).checkParent(library)
+        val output = child.outputFormat()
+        val rendered = renderReply(output, mapOf(child.id to child))
+        assertEquals(child, rendered.layout)
+        assertEquals(child.fields.map { it.key }.toSet(), rendered.rows.single().keys)
+        val prompt = child.copy(missing=listOf("Interactive map")).handoff()
+        assertTrue(prompt.contains(output))
+        assertTrue(prompt.contains(child.id))
+        assertTrue(prompt.contains("Interactive map"))
+        assertTrue(prompt.contains(child.rule))
+        assertTrue(prompt.contains("updated APK"))
+        assertTrue(prompt.contains("\$react-bits"))
+        assertTrue(prompt.contains("Jetpack Compose"))
+        assertFalse(prompt.contains(root.sample.first().getValue("name")))
+    }
 }

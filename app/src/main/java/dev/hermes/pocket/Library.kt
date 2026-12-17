@@ -1,5 +1,7 @@
 package dev.hermes.pocket
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -12,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -162,7 +165,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                             }
                         }
                     }
-                    if(!d?.feedback.isNullOrEmpty())item{ Text(d!!.feedback.last(),color=Muted,maxLines=5) }
+                    if((pending || base==null) && !d?.feedback.isNullOrEmpty())item{ Text(d!!.feedback.last(),color=Muted,maxLines=5) }
                     if(d!=null && d.problem.isNotEmpty())item{Text(d.problem,color=Lime)}
                     if(pending)item{
                         if(d?.problem.isNullOrBlank() && shelf.online)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -170,12 +173,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     }
                     if(base!=null && !pending){
                         item{
-                            Text("Preview  ·  "+base.id,color=Muted,fontSize=13.sp)
                             when{
                                 layout==null -> Text("Restore the parent first or choose a different category.")
-                                layout.gaps.isNotEmpty() -> Missing(layout)
-                                layout.ready -> FormatCards(layout,layout.sample)
+                                layout.gaps.isNotEmpty() -> Text("Needs an app update", color=Lime)
+                                layout.ready -> {
+                                    Text("Preview  ·  "+base.id,color=Muted,fontSize=13.sp)
+                                    FormatCards(layout,layout.sample)
+                                }
                                 else -> Text("This draft needs a rule and a complete example. Refine it below.")
+                            }
+                        }
+                        if (layout != null) {
+                            item {
+                                val format = remember(layout.id, layout.fields) { layout.outputFormat() }
+                                DraftText("Hermes output format", format, "Copy", monospaced=true)
+                            }
+                            item {
+                                val prompt = remember(layout) { layout.handoff() }
+                                DraftText("Prompt", prompt, "Copy Codex prompt")
                             }
                         }
                         item{
@@ -224,15 +239,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     }
 }
 
-@Composable private fun Missing(layout:Format){
-    val clipboard=LocalClipboardManager.current
-    var copied by remember(layout){mutableStateOf(false)}
-    Column{
-        Text("Needs an app update",fontSize=19.sp)
-        layout.gaps.forEach { Text("• $it",color=Muted) }
-        Text("The draft stays here until Pocket supports every requested control.")
-        TextButton({clipboard.setText(AnnotatedString(layout.handoff()));copied=true}){
-            Text(if(copied)"Copied" else "Copy Codex prompt")
+@Composable private fun DraftText(title:String, content:String, copyLabel:String, monospaced:Boolean=false) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(content) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500)
+            copied = false
         }
+    }
+    Column(Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp)).padding(horizontal=14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(title, Modifier.weight(1f), fontWeight=FontWeight.SemiBold)
+            TextButton({clipboard.setText(AnnotatedString(content));copied=true}) {
+                Crossfade(copied, animationSpec=tween(140), label="Copy confirmation") { done ->
+                    Text(if (done) "✓ Copied" else copyLabel)
+                }
+            }
+        }
+        HorizontalDivider(color=Line)
+        Text(content, Modifier.padding(top=10.dp,bottom=14.dp),
+            fontSize=if (monospaced) 13.sp else 15.sp, lineHeight=if (monospaced) 18.sp else 22.sp,
+            fontFamily=if (monospaced) FontFamily.Monospace else null)
     }
 }

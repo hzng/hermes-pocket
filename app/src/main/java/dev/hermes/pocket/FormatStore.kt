@@ -115,7 +115,9 @@ internal fun optimizerInput(message:String,context:List<Turn>,base:Format?,forma
     val examples=context.map {t ->
         obj("question" to t.question.take(2500),"reply" to renderReply(t.answer,formats).text.take(5000))
     }
-    return "Propose a Pocket format using your skill. Return JSON only.\n"+obj(
+    return "Propose a Pocket format using your skill. Return JSON only. " +
+        "Even if a UI interaction is missing, declare all data fields it needs using supported field kinds. " +
+        "Give each value its own key, use one row per item and describe the missing interaction in missing.\n"+obj(
         "catalog" to JSONObject(Components.catalog),
         "library" to JSONArray(formats.values.map{it.contract()}),
         "draft" to base?.definition(),"reference" to JSONArray(examples),
