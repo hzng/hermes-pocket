@@ -389,7 +389,8 @@ class MainActivity:ComponentActivity() {
                     FormatCards(reply.layout,reply.rows)
                     var expanded by rememberSaveable(t.id){ mutableStateOf(false) }
                     TextButton({expanded=!expanded}){Text(if(expanded)"Hide original" else "Show original")}
-                    if(expanded)RichReply(t.copy(answer=reply.text))
+                    if(expanded)RichReply(t.copy(answer=reply.original))
+                    if(reply.trailing.isNotEmpty())RichReply(t.copy(answer=reply.trailing))
                 }else if(reply.text.isNotEmpty())RichReply(t.copy(answer=reply.text))
             }
         }

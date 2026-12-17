@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.12/HermesPocket-v0.5.12.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.12" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.13/HermesPocket-v0.5.13.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.13" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.12/HermesPocket-v0.5.12.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.12">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.13/HermesPocket-v0.5.13.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.13">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 ## Sign in from Android
 
-Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.12** if you already installed Pocket Notes 1.2.
+Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.13** if you already installed Pocket Notes 1.2.
 
 1. **Pi** — Run `tailscale serve status` in your SSH terminal. Copy the HTTPS address ending in `.ts.net`. No address yet? Follow the [first-time setup](docs/remote-access.md#a-private-access-with-tailscale).
 2. **Android** — Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.

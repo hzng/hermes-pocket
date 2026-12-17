@@ -230,23 +230,44 @@ internal fun formatInstructions(formats:Collection<Format>):String {
     """.trimIndent()
 }
 
-internal data class Rendered(val text:String,val layout:Format?=null,val rows:List<Values> = emptyList())
+internal data class Rendered(
+    val original:String,
+    val layout:Format?=null,
+    val rows:List<Values> = emptyList(),
+    val trailing:String=""
+){
+    // Copy and Optimize Agent operate on the entire readable message.
+    val text=joinReplyText(original,trailing)
+}
+
+private fun joinReplyText(before:String,after:String)=when {
+    before.isBlank() -> after
+    after.isBlank() -> before
+    else -> before+"\n\n"+after
+}
+
+// A closing fence can be followed by a note or another Markdown code block.
+// Also accept compact replies with the fence immediately after the JSON object.
+private val pocketEnd=Regex("""(?m)^[ \t]*```(?=\s|$)|(?<=\})```(?=\s|$)""")
 
 internal fun renderReply(answer:String,formats:Map<String,Format>,streaming:Boolean=false):Rendered{
     val start=answer.lastIndexOf(Components.prefix)
     if(start<0) return Rendered(answer)
     val fallback=answer.take(start).trimEnd()
-    val block=answer.substring(start+Components.prefix.length).trim()
-    val plain=Rendered(fallback.ifBlank {if(streaming)"" else answer})
-    if(streaming || !block.endsWith("```") || block.length>128000) return plain
+    val bodyStart=start+Components.prefix.length
+    val end=pocketEnd.find(answer,bodyStart)
+        ?: return Rendered(fallback.ifBlank { if(streaming)"" else answer })
+    val trailing=answer.substring(end.range.last+1).trim()
+    val plain=Rendered(joinReplyText(fallback,trailing).ifBlank { if(streaming)"" else answer })
+    if(streaming || end.range.first-bodyStart>128000) return plain
     return runCatching {
-        val data=JSONObject(block.removeSuffix("```").trim())
+        val data=JSONObject(answer.substring(bodyStart,end.range.first).trim())
         val format=formats[data.str("id")] ?: return plain
         val rows=readRows(data,"rows",40,stringsOnly=format.id==Flights.id || format.id==GeneralTable.id)
         if(!format.enabled || !format.ready || !rows.all(format::validRow)) return plain
         val copy=fallback.ifBlank { rows.joinToString("\n") {it.values.joinToString(" · ")} }
         val display=if(format.id==GeneralTable.id) GeneralTable.forAnswer(format,rows,fallback) else format
-        Rendered(copy,display,rows)
+        Rendered(copy,display,rows,trailing)
     }.getOrDefault(plain)
 }
 

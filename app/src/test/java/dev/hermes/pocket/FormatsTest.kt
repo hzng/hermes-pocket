@@ -28,6 +28,42 @@ class FormatsTest {
         assertFalse(formatInstructions(listOf(root)).contains("Fushimi"))
         assertTrue(formatInstructions(listOf(root.copy(enabled=false))).isEmpty())
     }
+    @Test fun formattedReplyWithTrailingMarkdownStillOffersItsFormat(){
+        val note="**Tip** · Bring cash.\n\n```text\nPlatform 2\n```"
+        val mixed=block(root.id,obj("name" to "Kyoto"))+"\n\n"+note
+        val reply=renderReply(mixed,library)
+        assertEquals(root.id,reply.layout?.id)
+        assertEquals("Ordinary text",reply.original)
+        assertEquals(note,reply.trailing)
+        assertEquals("Ordinary text\n\n"+note,reply.text)
+        val context=optimizerInput("Add prices",listOf(Turn("main","Where?",answer=mixed)),root,library)
+        assertTrue(context.contains("Bring cash"))
+        assertFalse(context.contains(Components.prefix))
+    }
+
+    @Test fun noteAfterPocketFenceSurvivesFallbackAndStreaming(){
+        val mixed=block(root.id,obj("name" to "Kyoto"))+"\n\nOpening hours vary."
+        val readable="Ordinary text\n\nOpening hours vary."
+        val valid=renderReply(mixed,library)
+        assertEquals(root.id,valid.layout?.id)
+        assertEquals("Opening hours vary.",valid.trailing)
+        for(reply in listOf(renderReply(mixed,library,true),renderReply(mixed,emptyMap()),
+            renderReply(mixed,library.mapValues{root.copy(enabled=false)}),
+            renderReply(mixed.replace("Kyoto",""),library))){
+            assertNull(reply.layout)
+            assertEquals(readable,reply.text)
+        }
+    }
+
+    @Test fun cardWithoutIntroRetainsItsNoteAndReadableCopy(){
+        val mixed=block(root.id,obj("name" to "Kyoto")).substringAfter("\n")
+            .replace("\n","\r\n")+"\r\n**Tip** · Bring cash."
+        val reply=renderReply(mixed,library)
+        assertEquals(root.id,reply.layout?.id)
+        assertEquals("Kyoto",reply.original)
+        assertEquals("Kyoto\n\n**Tip** · Bring cash.",reply.text)
+    }
+
     @Test fun onlyHttpsActions(){
         val f=root.copy(fields=root.fields+Field("url","Link","link"))
         assertTrue(f.validRow(mapOf("name" to "A","url" to "https://example.org")))

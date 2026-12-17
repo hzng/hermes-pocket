@@ -1029,7 +1029,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             val layout=studio.ui.value.formats.values.firstOrNull{it.enabled}
             val reply=if(layout==null)"## Offline preview\n\nPair your Pi to get a live answer from Hermes.\n\n> Your message stayed on this phone."
                 else "Visit Fushimi Inari and Nishiki Market.\n\n"+Components.prefix+"\n"+
-                    obj("id" to layout.id,"rows" to layout.definition().getJSONArray("sample"))+"\n```"
+                    obj("id" to layout.id,"rows" to layout.definition().getJSONArray("sample"))+
+                        "\n```\n\nThis example uses sample data."
             for(i in 1..reply.length step 3){
                 if(s.last?.id!=t.id || !s.busy) return@launch
                 s=s.copy(activity="")
