@@ -21,7 +21,7 @@ internal object Components {
         "components" to JSONArray(kinds.keys.map {kind -> obj("id" to kind,"version" to 1,
             "value" to "string","maxLength" to 2048,"action" to when(kind){
                 "link"->"open https";"directions"->"open maps";"check"->"toggle locally";else->"display"
-            })})).toString()
+            })}).put(Transit.component())).toString()
     val hash = hashText(catalog)
 }
 
@@ -39,16 +39,20 @@ internal data class Format(
     val own:List<Field>, val fields:List<Field>, val sample:List<Values>,
     val missing:List<String>, val revision:String = "", val enabled:Boolean=true
 ) {
-    val gaps get() = (missing + fields.map { it.kind }.filterNot { it in Components.kinds }).distinct()
+    val gaps get() = (if (Transit.matches(this)) missing.filterNot(Transit::supports) else missing)
+        .plus(fields.map { it.kind }.filterNot { it in Components.kinds }).distinct()
     val ready get() = gaps.isEmpty() && fields.size in 1..12 && fields.count { it.kind=="title" }==1 &&
         sample.isNotEmpty() && sample.all { validRow(it) } && rule.isNotBlank()
-    fun validRow(row:Values):Boolean = fields.all { f ->
-        val value=row[f.key].orEmpty()
-        when {
-            value.isBlank() -> !f.required && f.kind!="title"
-            f.kind=="link" -> runCatching { val uri=java.net.URI(value)
-                uri.scheme.equals("https",true) && uri.host!=null && uri.userInfo==null }.getOrDefault(false)
-            else -> true
+    fun validRow(row:Values):Boolean {
+        if (Transit.matches(this) && row.keys.any { key -> fields.none { it.key == key } }) return false
+        return fields.all { f ->
+            val value=row[f.key].orEmpty()
+            when {
+                value.isBlank() -> !f.required && f.kind!="title"
+                f.kind=="link" -> runCatching { val uri=java.net.URI(value)
+                    uri.scheme.equals("https",true) && uri.host!=null && uri.userInfo==null }.getOrDefault(false)
+                else -> true
+            }
         }
     }
     fun resolve(parentFormat:Format?):Format {
@@ -62,7 +66,9 @@ internal data class Format(
         .put("revision",revision).put("enabled",enabled)
     fun contract()=obj("id" to id,"when" to rule,"fields" to JSONObject(fields.associate {
         it.key to (it.kind+if(it.required || it.kind=="title")"!" else "")
-    }))
+    })).apply {
+        if (Transit.matches(this@Format)) put("usage", Transit.rowsHint)
+    }
     // Build from the resolved fields, including optional keys absent from the
     // first sample. Never copy the user's sample values or chat into the prompt.
     fun outputFormat(): String {

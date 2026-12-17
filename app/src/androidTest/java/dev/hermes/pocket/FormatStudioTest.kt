@@ -9,6 +9,102 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FormatStudioTest {
+    @Test fun removingInFlightDraftIgnoresLateResponse() = runBlocking {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val name="late-${newId()}.db"
+        val db=Store(app,name)
+        val submitted=CompletableDeferred<Unit>()
+        val finish=CompletableDeferred<Unit>()
+        val studio=FormatStudio(db,this){method,p ->
+            when(method){
+                "plugin.pocketnotes.formats" -> when(p.str("op")){
+                    "check" -> obj("hash" to Components.hash)
+                    "index" -> obj("items" to JSONArray())
+                    else -> error("unexpected archive")
+                }
+                "session.create" -> obj("session_id" to "other","replay_epoch" to "e","last_sequence" to 0)
+                "prompt.submit" -> {
+                    submitted.complete(Unit)
+                    finish.await()
+                    obj("admission_id" to "ack","ref" to obj("session_id" to "other"),
+                        "status" to "terminal","result" to obj("final_response" to Transit.example().definition().toString()))
+                }
+                else -> error(method)
+            }
+        }
+        try{
+            withTimeout(8000){
+                studio.propose("pending","Timeline",emptyList())
+                studio.connect("main")
+                submitted.await()
+                val d=studio.ui.value.drafts.single()
+                studio.discard(d.key,d.revision)
+                studio.ui.first { it.drafts.isEmpty() }
+                finish.complete(Unit)
+                studio.sync()
+                studio.ui.first { it.status=="Synced with Obsidian" }
+                studio.load()
+                assertTrue(studio.ui.value.drafts.isEmpty())
+                assertTrue(studio.ui.value.writes.isEmpty())
+            }
+        }finally{
+            studio.disconnect()
+            db.close()
+            app.deleteDatabase(name)
+        }
+    }
+
+    @Test fun existingTransitDraftSurvivesCatalogUpdateAndIndependentRemoval() = runBlocking {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val name="transit-${newId()}.db"
+        val db=Store(app,name)
+        val proposal=Proposal(layout=Transit.example().copy(missing=Transit.capabilities),catalogHash="v0.5.3")
+        db.saveLibrary(Shelf(drafts=listOf(proposal)).encode())
+        var published=false
+        val studio=FormatStudio(db,this){method,p ->
+            assertEquals("plugin.pocketnotes.formats",method)
+            when(p.str("op")){
+                "check" -> obj("missing" to true)
+                "publish" -> {
+                    assertTrue(p.str("catalog").contains(Transit.id))
+                    published=true
+                    obj("hash" to hashText(p.str("catalog")))
+                }
+                "index" -> obj("items" to JSONArray())
+                else -> error("unexpected")
+            }
+        }
+        try{
+            withTimeout(8000){
+                studio.load()
+                studio.connect("main")
+                val saved=studio.ui.first { it.status=="Synced with Obsidian" }
+                assertTrue(published)
+                assertTrue(saved.formats.isEmpty())
+                assertTrue(saved.drafts.single().layout!!.ready)
+                assertEquals(proposal.revision,saved.drafts.single().revision)
+                studio.disconnect()
+                studio.apply(proposal.key,Transit.rule,"",proposal.revision)
+                val active=studio.ui.first { it.formats.containsKey(Transit.id) }.formats.getValue(Transit.id)
+                studio.revise("second",active)
+                val second=studio.ui.first { it.drafts.isNotEmpty() }.drafts.single()
+                studio.discard("second",second.revision)
+                studio.ui.first { it.drafts.isEmpty() }
+                studio.load()
+                assertEquals(active,studio.ui.value.formats[Transit.id])
+                studio.remove(active.id,active.revision)
+                studio.ui.first { it.formats.isEmpty() }
+                studio.load()
+                assertTrue(studio.ui.value.formats.isEmpty())
+                assertTrue(studio.ui.value.writes.any { it.area=="Backups" })
+            }
+        }finally{
+            studio.disconnect()
+            db.close()
+            app.deleteDatabase(name)
+        }
+    }
+
     @Test fun lostAcknowledgementReconcilesBeforeBackupAndEdit() = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val name="studio-${newId()}.db"

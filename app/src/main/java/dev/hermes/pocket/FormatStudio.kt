@@ -179,7 +179,7 @@ internal class FormatStudio(
         val current=existing ?: Proposal(key=key,layout=base)
         if(current.pending!=null)return@action
         if(shelf.demo){
-            val sample=current.layout ?: demoFormat()
+            val sample=current.layout ?: if (message.contains("timeline",true)) Transit.example() else demoFormat()
             val next=if(message.contains("interactive map",true))sample.copy(missing=listOf("Interactive map of all destinations"))
                 else sample.copy(rule=if(current.layout==null)sample.rule else message.take(600))
             save(shelf.updated(current.copy(layout=next,feedback=current.feedback+message)))
@@ -196,11 +196,14 @@ internal class FormatStudio(
     private suspend fun process(original:Proposal){
         var draft=original
         var turn=original.pending ?: return
+        // Removing a draft during a suspended RPC must not resurrect it on reply.
+        fun removed() = shelf.drafts.none { it.key==original.key && it.pending?.id==turn.id }
         try {
             val snapshot=if(draft.session.isBlank()){
                 call("session.create",obj("request_id" to draft.request,"source" to "gui",
                     "skills" to JSONArray().put("pocket-optimizer"),"toolsets" to JSONArray()))
             }else call("session.resume",obj("session_id" to draft.session,"omit_messages" to false))
+            if(removed())return
             val sid=snapshot.getString("session_id")
             require(sid.isNotBlank() && sid!=mainSession && (draft.session.isEmpty() || sid==draft.session))
             if(draft.needsSession){
@@ -220,12 +223,15 @@ internal class FormatStudio(
                         turn=turn.reconcile(obj("session_id" to sid,"messages" to page.optJSONArray("rows")),events)
                 }
             }
+            if(removed())return
             draft=draft.copy(pending=turn)
             save(shelf.updated(draft))
             while(turn.busy && turn.phase!=Phase.Unknown){
                 val query=turn.receiptQuery() ?: break
                 delay(1600)
+                if(removed())return
                 val receipt=call("prompt.receipt",query)
+                if(removed())return
                 if(receipt.str("admission_id")!=turn.admission || receipt.optJSONObject("ref")?.str("session_id")!=sid) break
                 turn=turn.receipt(receipt)
                 if(turn.review)break
@@ -247,6 +253,7 @@ internal class FormatStudio(
             save(shelf.updated(done).queue(archive))
         }catch(e:Exception){
             if(e is CancellationException)throw e
+            if(removed())return
             val failure=when{
                 draft.needsSession -> "Can’t start optimizer. Check the pocket-optimizer skill on your Pi."
                 turn.busy -> "Delivery uncertain. Sync to check the same request."
@@ -255,8 +262,13 @@ internal class FormatStudio(
             save(shelf.updated(draft.copy(pending=if(turn.busy)turn else null,problem=failure)))
         }
     }
-    fun discard(key:String)=action {
-        save(shelf.copy(drafts=shelf.drafts.filterNot{it.key==key && it.pending==null}))
+    fun discard(key:String,revision:String)=action {
+        save(shelf.copy(drafts=shelf.drafts.filterNot{it.key==key && it.revision==revision}))
+    }
+    fun remove(id:String,revision:String)=action {
+        if(shelf.formats[id]?.revision!=revision)return@action
+        save(shelf.withoutFormat(id))
+        pump()
     }
     fun revise(key:String,f:Format)=action {
         if(shelf.drafts.none{it.key==key})save(shelf.updated(Proposal(key=key,layout=f)))

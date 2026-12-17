@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.sp
 // A static spotlight in the corner replaces a continuously animated shader.
 // Only the current page of cards is composed, including in preview.
 @Composable internal fun FormatCards(layout:Format,rows:List<Values>){
+    if (Transit.matches(layout)) {
+        TransitTimeline(rows)
+        return
+    }
     var page by rememberSaveable(layout.revision,rows.hashCode()){mutableIntStateOf(0)}
     val shape=RoundedCornerShape(21.dp)
     val light=remember{ Brush.linearGradient(listOf(Lime.copy(.105f),Card,Card)) }

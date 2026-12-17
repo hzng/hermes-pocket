@@ -55,8 +55,26 @@ internal data class Shelf(
         "writes" to JSONArray(writes.map{it.json()}),"seen" to JSONObject(seen)).toString()
     fun updated(draft:Proposal)=copy(drafts=listOf(draft)+drafts.filterNot{it.key==draft.key})
     fun queue(item:Archive):Shelf = if(demo) this else copy(writes=writes+item)
+    // Keep the resolved fields on direct children so removing a parent never
+    // cascades into deleting (or silently changing) an approved renderer.
+    fun withoutFormat(id:String):Shelf {
+        val removed = formats[id] ?: return this
+        if(drafts.any { it.layout?.parent==id && (it.pending!=null || it.layout.fields.size>12) })
+            return copy(status="Finish the linked draft before removing this parent.")
+        fun Format.detach() = copy(parent="", own=fields, revision=newId())
+        val remaining = (formats - id).mapValues { (_, f) -> if(f.parent==id) f.detach() else f }
+        val reviews = drafts.map { draft ->
+            val f = draft.layout
+            if(f?.parent!=id || draft.pending!=null) draft
+            else draft.copy(layout=f.detach(),revision=newId())
+        }
+        var result = copy(formats=remaining, drafts=reviews, status="Removed · "+removed.title)
+        for(child in remaining.values.filter { it != formats[it.id] }) result=result.queue(child.backup())
+        return result
+    }
     fun approved(layout:Format,key:String):Shelf{
-        val (next,blocked)=inherit(formats,layout.copy(revision=newId(),enabled=true))
+        val resolved=layout.checkParent(formats)
+        val (next,blocked)=inherit(formats,resolved.copy(missing=resolved.gaps,revision=newId(),enabled=true))
         var result=copy(formats=next,drafts=drafts.filterNot{it.key==key},status="Applied · "+layout.title)
         for(f in next.values.filter{it!=formats[it.id]}){
             result=result.queue(f.backup())

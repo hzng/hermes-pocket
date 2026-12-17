@@ -40,6 +40,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val shelf by studio.ui.collectAsStateWithLifecycle()
     var open by rememberSaveable {mutableStateOf("")}
     var history by rememberSaveable {mutableStateOf(false)}
+    var removing by remember { mutableStateOf<Format?>(null) }
+    removing?.let { f ->
+        AlertDialog(onDismissRequest={removing=null}, containerColor=Card,
+            title={Text("Remove format?")},
+            text={Text("Remove “"+f.title+"” from this phone? Chat falls back to text. Child formats keep their current fields. Drafts and Obsidian backups stay available.")},
+            dismissButton={TextButton({removing=null}){Text("Cancel")}},
+            confirmButton={TextButton({studio.remove(f.id,f.revision);removing=null}){Text("Remove format")}})
+    }
     if(open.isNotEmpty())Optimize(studio,shelf,open,emptyList(),""){open=""}
     val tree=remember(shelf.formats){
         shelf.formats.values.map {f ->
@@ -66,21 +74,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 Text("Hold a message in Chat and choose Optimize Agent. Describe what you’d like to see, then preview the format here.",color=Muted)
             }
         }
-        if(shelf.drafts.isNotEmpty())item{Text("Drafts",color=Lime)}
-        items(shelf.drafts,key={it.key}){d ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card)
-                .clickable{open=d.key}.padding(16.dp)){
-                Text(d.name,fontWeight=FontWeight.Medium,fontSize=18.sp)
-                Text(when{
-                    d.problem.isNotEmpty()->d.problem
-                    d.pending!=null->if(shelf.online)"Working on a draft…" else "Waiting to reconnect"
-                    d.layout?.gaps?.isNotEmpty()==true->"Needs an app update"
-                    else->"Review draft   ›"
-                },color=Muted)
-            }
-        }
-        if(tree.isNotEmpty()) item{Text("On this phone",color=Lime)}
-        items(tree,key={it.first.id}){(f,path) ->
+        item { Text("Implemented",color=Lime) }
+        if(tree.isEmpty())item{ Text("Approved formats will appear here.",color=Muted) }
+        items(tree,key={"format-"+it.first.id}){(f,path) ->
             Column(Modifier.padding(start=(12*minOf(path.size-1,4)).dp).fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp)).background(Card).padding(16.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -91,7 +87,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     Switch(f.enabled,{studio.toggle(f.id)})
                 }
                 Text(f.rule,color=Muted)
-                TextButton({open=newId();studio.revise(open,f)}){Text("Preview & edit")}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    TextButton({open=newId();studio.revise(open,f)}){Text("Preview & edit")}
+                    TextButton({removing=f}){Text("Remove format",color=Muted)}
+                }
+            }
+        }
+        item{Text("Drafts",color=Lime)}
+        if(shelf.drafts.isEmpty())item{Text("No drafts to review.",color=Muted)}
+        items(shelf.drafts,key={"draft-"+it.key}){d ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card)
+                .clickable{open=d.key}.padding(16.dp)){
+                Text(d.name,fontWeight=FontWeight.Medium,fontSize=18.sp)
+                d.layout?.let { Text(it.id,color=Muted,fontSize=12.sp) }
+                Text(when{
+                    d.problem.isNotEmpty()->d.problem
+                    d.pending!=null->if(shelf.online)"Working on a draft…" else "Waiting to reconnect"
+                    d.layout?.gaps?.isNotEmpty()==true->"Needs an app update"
+                    d.layout?.ready==true->"Ready to preview and apply   ›"
+                    else->"Review draft   ›"
+                },color=Muted)
+                RemoveDraft(studio,d)
             }
         }
         if(shelf.history.isNotEmpty())item{
@@ -104,6 +120,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             }
         }
     }
+}
+
+@Composable private fun RemoveDraft(studio:FormatStudio,draft:Proposal,after:()->Unit={}){
+    var confirm by remember(draft.key,draft.revision){ mutableStateOf(false) }
+    TextButton({confirm=true}){Text("Remove draft",color=Muted)}
+    if(confirm) AlertDialog(onDismissRequest={confirm=false},containerColor=Card,
+        title={Text("Remove draft?")},
+        text={Text("Remove “"+draft.name+"” from this phone? Approved formats and existing Obsidian backups stay available."+
+            if(draft.pending!=null)" Work already sent to Hermes may still finish on the Pi." else "")},
+        dismissButton={TextButton({confirm=false}){Text("Cancel")}},
+        confirmButton={TextButton({confirm=false;studio.discard(draft.key,draft.revision);after()}){Text("Remove draft")}})
 }
 
 @Composable internal fun Optimize(studio:FormatStudio,shelf:Shelf,id:String,history:List<Turn>,target:String,close:()->Unit){
@@ -134,7 +161,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(14.dp),
                     contentPadding=PaddingValues(vertical=14.dp)){
                     item{
-                        Text(if(shelf.demo)"Preview mode · Try a Kyoto place card" else "Separate Hermes session",color=Lime)
+                        Text(if(shelf.demo)"Offline sample · Try “timeline” or “places”" else "Separate Hermes session",color=Lime)
                         if(!shelf.online){
                             Text(shelf.status.ifBlank{"Offline. Requests wait for the Pi."},color=Muted)
                             Guide("optimize-agent","Pi setup instructions")
@@ -175,9 +202,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         item{
                             when{
                                 layout==null -> Text("Restore the parent first or choose a different category.")
-                                layout.gaps.isNotEmpty() -> Text("Needs an app update", color=Lime)
+                                layout.gaps.isNotEmpty() -> Text("Draft saved · Needs an app update", color=Lime)
                                 layout.ready -> {
-                                    Text("Preview  ·  "+base.id,color=Muted,fontSize=13.sp)
+                                    Text("Preview  ·  "+base.id,Modifier.padding(bottom=12.dp),color=Muted,fontSize=13.sp)
                                     FormatCards(layout,layout.sample)
                                 }
                                 else -> Text("This draft needs a rule and a complete example. Refine it below.")
@@ -212,8 +239,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                             placeholder={Text("Show each place with a time and Directions.")})
                         if(d==null && !shelf.demo)Text("The preview and its sample data will be saved in your vault.",color=Muted,fontSize=13.sp)
                     }
-                    if(d!=null && !pending)item{
-                        TextButton({studio.discard(id);close()}){Text("Discard draft",color=Muted)}
+                    if(d!=null)item{
+                        RemoveDraft(studio,d,close)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
