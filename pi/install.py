@@ -1,7 +1,6 @@
 """Run as your normal Hermes user. The archive never starts a service."""
 import os
 from pathlib import Path
-import shlex
 import sys
 from zipfile import ZipFile
 
@@ -13,16 +12,18 @@ def main():
         sys.exit("Choose an existing Hermes home using HERMES_HOME.")
     dest = home / "plugins" / "pocketnotes"
     previous = dest / "vault.path"
-    suggested = previous.read_text().strip() if previous.is_file() and not previous.is_symlink() else os.environ.get("OBSIDIAN_VAULT_PATH", "")
-    if not suggested and (home / ".env").is_file():
-        for line in (home / ".env").read_text().splitlines():
-            key, _, val = line.partition("=")
-            if key.strip() in {"OBSIDIAN_VAULT_PATH", "export OBSIDIAN_VAULT_PATH"}:
-                suggested = next(iter(shlex.split(val, comments=True)), "")
-                break
-    suggested = suggested or "~/Documents/Obsidian Vault"
-    choice = input(f"Vault folder [{suggested}] ").strip() or suggested
-    root = Path(choice).expanduser().resolve()
+    from pocketnotes import configured_vault
+    configured = configured_vault(home)
+    if configured is not None:
+        print("Following Hermes OBSIDIAN_VAULT_PATH. Future changes switch the vault for notes and format backups.")
+        root = Path(configured).expanduser()
+        if not root.is_absolute() or root.resolve() != root:
+            sys.exit("Set OBSIDIAN_VAULT_PATH to the real absolute vault folder in your Hermes .env.")
+    else:
+        suggested = previous.read_text().strip() if previous.is_file() and not previous.is_symlink() else "~/Documents/Obsidian Vault"
+        choice = input(f"Fallback vault folder [{suggested}] ").strip() or suggested
+        root = Path(choice).expanduser().resolve()
+        print("Setting OBSIDIAN_VAULT_PATH in the Hermes .env will override this fallback.")
     if not (root / ".obsidian").is_dir() or (root / ".obsidian").is_symlink() or root == Path("/"):
         sys.exit("Select the vault folder containing .obsidian.")
     skill = home / "skills" / "pocket-optimizer"

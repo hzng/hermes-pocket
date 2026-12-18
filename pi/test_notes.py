@@ -4,6 +4,8 @@ import unittest
 import json
 import hashlib
 import uuid
+from unittest.mock import patch
+from types import SimpleNamespace
 from pathlib import Path
 import pocketnotes as plugin
 
@@ -57,6 +59,50 @@ class HistoryTest(unittest.TestCase):
 
 
 class NotesTest(unittest.TestCase):
+    def test_efforts_from_hermes_not_a_fixed_ladder(self):
+        self.assertEqual("session_required", plugin.efforts({})["error"])
+        reasoning = SimpleNamespace(explicit_route_efforts=lambda provider, model: (),
+            route_supported_efforts=lambda p, m, mode: ("low", "max") if m == "first" else ("high",))
+        with patch.dict("sys.modules", {
+                "hermes_constants": SimpleNamespace(VALID_REASONING_EFFORTS=("low", "medium", "high", "max")),
+                "agent": SimpleNamespace(reasoning_effort=reasoning)}):
+            def options(name):
+                return plugin.efforts({"provider": "openai-codex", "model": name},session_id="s")["reasoning_efforts"]
+            self.assertEqual(["low","max"], options("first"))
+            self.assertEqual(["high"], options("second"))
+            inventory = SimpleNamespace(_reasoning_catalog_reader=lambda _: lambda m: dict(
+                supports_reasoning=True, supported_efforts=["max","low","none"], mandatory=True))
+            with patch.dict("sys.modules", {"hermes_cli.inventory":inventory}):
+                for route in ("nous","openrouter"):
+                    actual=plugin.efforts({"provider":route, "model":"example"},session_id="s")
+                    self.assertEqual(["low","max"],actual["reasoning_efforts"])
+            reasoning.explicit_route_efforts=lambda p,m: ("medium",)
+            self.assertEqual(["medium"], options("first"))
+
+    def test_follow_hermes_vault_and_reject_stale_writes(self):
+        env = plugin._CONFIG.parents[2] / ".env"
+        other = self.root.parent / "New vault"
+        (other / ".obsidian").mkdir(parents=True)
+        (other / "Japan").mkdir()
+        note = other / "Japan/Kyoto.md"
+        note.write_bytes(b"Plan")
+        first = self.call("read")
+        env.write_text(f'export OBSIDIAN_VAULT_PATH="{other.as_posix()}" # new\nOTHER=private\n')
+        listing = self.call()
+        self.assertEqual(other.name, listing["vault"])
+        self.assertNotIn(str(other),str(listing))
+        self.assertNotEqual(first["vault_id"],listing["vault_id"])
+        self.assertEqual("vault_changed", self.call("save",version=first["version"],text="stale",
+            vault_id=first["vault_id"])["error"])
+        self.assertEqual(b"Plan",note.read_bytes())
+        self.assertIn("items", plugin.formats(dict(op="index",area="Instructions"),session_id="sid"))
+        self.assertTrue((other / "Hermes Pocket/Instructions").is_dir())
+        env.write_text(f"OBSIDIAN_VAULT_PATH={other.as_posix()}\n")
+        self.assertEqual(other.name,self.call()["vault"])
+        env.write_text("OBSIDIAN_VAULT_PATH=/invalid-folder\n")
+        self.assertEqual("vault_unavailable", self.call()["error"])
+        self.assertEqual("vault_unavailable",plugin.formats(dict(op="index",area="Instructions"),session_id="sid")["error"])
+
     def test_catalog_identity(self):
         import hashlib
         text = '{"schema":1,"fields":["title"]}'
@@ -93,6 +139,10 @@ class NotesTest(unittest.TestCase):
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("OBSIDIAN_VAULT_PATH",None)
         self.addCleanup(temp.cleanup)
         base = Path(temp.name).resolve()
         self.root = base / "Trip notes"
@@ -100,7 +150,8 @@ class NotesTest(unittest.TestCase):
         (self.root / ".obsidian").mkdir()
         self.outside = base / "secret.md"
         self.outside.write_text("Private")
-        plugin._CONFIG = base / "vault.path"
+        plugin._CONFIG = base / "plugins/pocketnotes/vault.path"
+        plugin._CONFIG.parent.mkdir(parents=True)
         plugin._CONFIG.write_text(str(self.root))
         (self.root / "Japan").mkdir()
         (self.root / "Japan/Kyoto.md").write_bytes(b"Plan")

@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable private fun FormatsPage(studio:FormatStudio){
     val shelf by studio.ui.collectAsStateWithLifecycle()
     var open by rememberSaveable {mutableStateOf("")}
+    var previewId by rememberSaveable {mutableStateOf("")}
     var history by rememberSaveable {mutableStateOf(false)}
     var removing by remember { mutableStateOf<Format?>(null) }
     removing?.let { f ->
@@ -50,7 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             dismissButton={TextButton({removing=null}){Text("Cancel")}},
             confirmButton={TextButton({studio.remove(f.id,f.revision);removing=null}){Text("Remove format")}})
     }
-    if(open.isNotEmpty())Optimize(studio,shelf,open,emptyList(),""){open=""}
+    if(open.isNotEmpty())Optimize(studio,shelf,open,emptyList(),"",previewId=previewId){open="";previewId=""}
     val groups=remember(shelf.formats,shelf.drafts){formatGroups(shelf.formats,shelf.drafts)}
     val codes=remember(shelf.drafts){draftCodes(shelf.drafts)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -97,7 +98,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                             }
                             Text(f.rule,color=Muted)
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                                TextButton({open=newId();studio.revise(open,f)}){Text("Preview & edit")}
+                                TextButton({previewId=f.id;open=newId()}){Text("Preview & edit")}
                                 TextButton({removing=f}){Text("Remove format",color=Muted)}
                             }
                         }
@@ -145,10 +146,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 }
 
 @Composable internal fun Optimize(studio:FormatStudio,shelf:Shelf,id:String,history:List<Turn>,target:String,
-                                 separate:Boolean=false,close:()->Unit){
+                                 separate:Boolean=false,previewId:String="",close:()->Unit){
     val d=shelf.drafts.find{it.key==id}
     val code=remember(shelf.drafts,id){draftCodes(shelf.drafts)[id]}
-    val base=d?.layout
+    val base=if(d==null) shelf.formats[previewId] else d.layout
     val reviewContext=target.isNotEmpty() && d?.feedback.isNullOrEmpty() && d?.pending==null
     val editingReply=reviewContext && base!=null
     val initial=remember(id){selectedExchanges(history,target).flatMap{
@@ -158,14 +159,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     var expand by rememberSaveable(id){mutableStateOf(false)}
     var feedback by rememberSaveable(id){mutableStateOf("")}
     var includeSetup by rememberSaveable(id){mutableStateOf(false)}
-    var parent by rememberSaveable(id,d?.revision){mutableStateOf(base?.parent.orEmpty())}
-    var rule by rememberSaveable(id,d?.revision){mutableStateOf(base?.rule.orEmpty())}
-    var applying by rememberSaveable(id){mutableStateOf(false)}
+    val revision=d?.revision ?: base?.revision
+    var parent by rememberSaveable(id,revision){mutableStateOf(base?.parent.orEmpty())}
+    var rule by rememberSaveable(id,revision){mutableStateOf(base?.rule.orEmpty())}
+    var applying by rememberSaveable(id){mutableStateOf<String?>(null)}
     val layout=remember(base,parent,rule,shelf.formats){
         runCatching {base?.copy(parent=parent,rule=rule)?.checkParent(shelf.formats)}.getOrNull()
     }
     val pending=d?.pending!=null
-    LaunchedEffect(applying,d){if(applying && d==null)close()}
+    LaunchedEffect(applying,d,revision){
+        if(applying!=null && d==null && (previewId.isBlank() || applying!=revision))close()
+    }
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Surface(Modifier.fillMaxSize(),color=Page){
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal=18.dp)){
@@ -180,6 +184,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         if(code!=null){
                             Text("Draft $code",fontFamily=FontFamily.Monospace,color=Lime,fontSize=14.sp)
                             if(base!=null)Text(base.id,fontFamily=FontFamily.Monospace,color=Muted,fontSize=13.sp)
+                        }else if(base!=null){
+                            Text(base.title,color=Lime)
+                            Text(base.id,fontFamily=FontFamily.Monospace,color=Muted,fontSize=13.sp)
                         }else Text(when {
                             separate -> "Create new format"
                             shelf.demo -> "Offline sample · Try “table”, “flights”, “timeline” or “places”"
@@ -231,7 +238,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                                 layout==null -> Text("Restore the parent first or choose a different category.")
                                 layout.gaps.isNotEmpty() -> Text("Draft saved · Needs an app update", color=Lime)
                                 layout.ready -> {
-                                    Text("Preview  ·  Needs approval",Modifier.padding(bottom=12.dp),color=Muted,fontSize=13.sp)
+                                    Text(when {
+                                        d!=null -> "Preview  ·  Needs approval"
+                                        base.settingsChanged(rule,parent) -> "Preview  ·  Unsaved changes"
+                                        base.enabled -> "Preview  ·  Active"
+                                        else -> "Preview  ·  Off"
+                                    },Modifier.padding(bottom=12.dp),color=Muted,fontSize=13.sp)
                                     FormatCards(layout,layout.sample)
                                 }
                                 else -> Text("This draft needs a rule and a complete example. Refine it below.")
@@ -274,9 +286,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     }
                     if(!pending && !editingReply)item{
                         OutlinedTextField(feedback,{feedback=it.take(4000)},Modifier.fillMaxWidth(),minLines=2,maxLines=6,
-                            label={Text(if(d==null)"What would work better?" else "Refine this draft")},
+                            label={Text(if(d!=null)"Refine this draft" else if(base!=null)"What should change?" else "What would work better?")},
                             placeholder={Text("Show each place with a time and Directions.")})
-                        if(d==null && !shelf.demo)Text("The preview and its sample data will be saved in your vault.",color=Muted,fontSize=13.sp)
+                        if(d==null && base!=null)Text("Refine creates a draft for review.",color=Muted,fontSize=13.sp)
+                        else if(d==null && !shelf.demo)Text("The preview and its sample data will be saved in your vault.",color=Muted,fontSize=13.sp)
                     }
                     if(d!=null && code!=null)item{
                         RemoveDraft(studio,d,code,close)
@@ -292,12 +305,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         studio.propose(id,feedback,context,layout,separate)
                         feedback=""
                         expand=false
-                    },Modifier.weight(1f),enabled=feedback.isNotBlank()){Text(if(d==null)"Create preview" else "Refine")}
+                    },Modifier.weight(1f),enabled=feedback.isNotBlank() && (base==null || layout!=null)){
+                        Text(if(d==null && base==null)"Create preview" else "Refine")
+                    }
                     if(base!=null && !pending)Button({
-                        applying=true
-                        studio.apply(id,rule,parent,d.revision)
-                    },Modifier.weight(1f),enabled=layout?.ready==true && d.problem.isEmpty() && feedback.isBlank()){
-                        Text("Apply format")
+                        applying=revision
+                        if(d==null)studio.applySettings(base,rule,parent)
+                        else studio.apply(id,rule,parent,d.revision)
+                    },Modifier.weight(1f),enabled=layout?.ready==true && feedback.isBlank() &&
+                        (if(d==null)base.settingsChanged(rule,parent) else d.problem.isEmpty())){
+                        Text(if(d==null)"Apply changes" else "Apply format")
                     }
                 }
             }

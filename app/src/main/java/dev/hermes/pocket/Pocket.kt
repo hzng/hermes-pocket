@@ -94,7 +94,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(!watching && active){
             watching=TurnWatch.begin(getApplication())
             if(!watching){
-                s=s.copy(error="Approval alerts unavailable. Check Android notification permission.")
+                s=s.copy(error="Reply and approval alerts unavailable. Check Android notification permission.")
                 return
             }
             watchTimer=viewModelScope.launch(io) {
@@ -108,6 +108,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     fun alerts(enabled:Boolean)=runIO {
         db["alerts"]=enabled.toString()
         s=s.copy(alerts=enabled)
+        if(!enabled)TurnWatch.clearReply(getApplication())
         watch()
     }
     private var retries=0
@@ -231,6 +232,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     fun foreground(on:Boolean)=runIO {
         active=on
+        if(on)TurnWatch.clearReply(getApplication())
         visible.value=on
         if(!s.preview && !s.login && s.host.isNotEmpty()){
             if(on && watching && s.ready){ studio.sync();syncHistory() }
@@ -563,8 +565,10 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             }
             "session.info" -> {
                 val model=p.str("model").ifBlank { s.model }
-                s=s.copy(model=model,provider=p.str("provider").ifBlank { s.provider },
-                    effort=if(p.has("reasoning_effort") || p.has("reasoning_effort_wire") || model!=s.model)
+                val provider=p.str("provider").ifBlank { s.provider }
+                val changed=model!=s.model || provider!=s.provider
+                s=s.copy(model=model,provider=provider,panel=s.panel?.takeUnless{changed && it.title==EFFORT_PANEL},
+                    effort=if(p.has("reasoning_effort") || p.has("reasoning_effort_wire") || changed)
                         p.effectiveEffort() else s.effort)
             }
         }
@@ -585,7 +589,9 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(persist && !s.preview) db.put(t)
         val previous=s.last
         val list=if(previous?.id==t.id) s.turns.dropLast(1)+t else s.turns+t
-        val success=t.phase==Phase.Done && previous?.busy==true
+        val success=t.phase==Phase.Done && previous?.id==t.id && previous.busy
+        if(success && watching && !active && s.alerts && !s.preview)
+            runCatching { TurnWatch.replyReady(getApplication()) }
         s=s.copy(turns=list,success=success,activity=if(t.busy) s.activity else "",challenge=if(t.busy) s.challenge else null)
         if(!s.preview && persist && !t.busy)syncHistory()
         if(!s.preview && (previous?.id!=t.id || previous.messages!=t.messages && s.turns.size<=51))releasePages()
@@ -823,23 +829,39 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     }
     fun reasoning()=runIO {
         if(!s.ready || s.busy || s.changingEffort || s.uploading)return@runIO
-        s=s.copy(panel=Panel(EFFORT_PANEL,note="Checking this model…"))
-        fun display(r:JSONObject?){
-            if(s.panel?.title!=EFFORT_PANEL)return
-            s=s.copy(panel=effortMenu(r,s.model,s.provider,s.effort))
+        val loading=Panel(EFFORT_PANEL,note="Checking this model…")
+        s=s.copy(panel=loading)
+        val model=s.model
+        val provider=s.provider
+        if(s.preview){
+            val sample=if(model.contains("Flash"))listOf("minimal","high") else listOf("low","medium","high","max")
+            s=s.copy(panel=effortMenu(null,model,provider,s.effort,obj("model" to model,"provider" to provider,
+                "reasoning_efforts" to org.json.JSONArray(sample))))
+            return@runIO
         }
-        if(s.preview)display(null)
-        else rpc("model.options",obj("session_id" to session,"include_unconfigured" to false)){display(it)}
+        rpc("model.options",obj("session_id" to session,"include_unconfigured" to false)){ options ->
+            if(s.panel!==loading)return@rpc
+            val route=provider.ifBlank { options?.str("provider").orEmpty() }
+            val caps=effortCaps(options,model,route)
+            fun display(extra:JSONObject?){
+                if(s.panel===loading && s.model==model && s.provider==provider)
+                    s=s.copy(panel=effortMenu(options,model,route,s.effort,extra))
+            }
+            if(caps?.optBoolean("reasoning",true)==false || caps?.optJSONArray("reasoning_efforts")!=null ||
+                "plugin-rpc-v1" !in s.capabilities)display(null)
+            else rpc("plugin.pocketnotes.efforts",obj("session_id" to session,"provider" to route,"model" to model)){display(it)}
+        }
     }
     fun chooseEffort(level:String)=runIO {
         if(!s.ready || s.busy || s.changingEffort || s.uploading || s.panel?.title!=EFFORT_PANEL ||
             s.panel?.items?.none { it.value==level }!=false)return@runIO
         val selected=level.takeUnless { it=="reset" }.orEmpty()
+        val offered=s.panel?.items.orEmpty()
         s=s.copy(panel=null,error="")
         if(s.preview){s=s.copy(effort=selected);return@runIO}
         s=s.copy(changingEffort=true)
         val expected=revision
-        rpc("session.mutate",reasoningChange(session,level,revision,generation)){r ->
+        rpc("session.mutate",reasoningChange(session,level,revision,generation,offered)){r ->
             if(r==null || r.optLong("revision",-1)<expected || !r.has("execution_generation") ||
                 r.str("operation")!="reasoning" || !r.has("effort") || r.str("effort")!=selected){
                 s=s.copy(changingEffort=false,error="Couldn’t confirm reasoning effort. Reconnect to check the model.")

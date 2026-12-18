@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.14 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.14/HermesPocket-v0.5.14.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.15 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/HermesPocket-v0.5.15.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -29,7 +29,7 @@ The Photos picker prepares still JPEGs up to 2,048 pixels on the longest side an
 
 Thumbnails stay in memory for up to 12 recent image messages. After a restart the chat shows an image count. The Pocket history archive stores the count and message text, without image bytes or Pi file paths. Offline preview keeps the images on the phone.
 
-Tap the **waveform** beside the model. Pick **Low** for quick questions, **Medium** for a balance or **High** for harder problems. The wave previews the selected level. Tap **Apply** to use it in this chat, or close the sheet to discard the preview. Tap **Default → Apply** to return to your profile setting. **Done** closes the sheet when nothing has changed.
+Tap the **waveform** beside the model. Pocket checks the active provider and model each time. It reads `model.options` and asks Pocket Notes 1.3 for model-specific levels if needed. Some providers omit this information. If no levels are known, Pocket explains why instead of inventing choices. A cold provider catalog may take a moment to load. Reopen the picker to check again. Tap **Apply** to use the selected level in this chat or **Default → Apply** to clear an override.
 
 Higher effort can take longer and use more tokens. Pocket uses the levels the model reports when available. Some providers limit or ignore the requested level. Changing reasoning effort leaves the model and its tool access unchanged.
 
@@ -43,7 +43,7 @@ Pocket uses the existing [Webapp image upload](https://github.com/NousResearch/h
 - Tap the **mascot at the top left of Chat** or use `/vault`. **Vault** browses, creates and edits Markdown after the one-time setup below. Search filters loaded paths. Load more for larger vaults. Save before leaving the app. An unsaved draft can survive tab changes but can be lost if Android stops the process.
 - **Setup** shows connection details, checks provider readiness on request, changes the session model and offers a separate confirmed default for new chats. Keep provider sign-in and advanced settings on the host or in its Webapp. Pocket has no general remote shell.
 - **Android Share** accepts plain text, including URLs. Choose Hermes Pocket, then **Ask Hermes** or **Save to Obsidian**. Review the draft before pressing Send or Save. An existing note draft must be closed before creating another.
-- Turn on **Setup → Approval alerts** and allow Android notifications. During a request Pocket can keep the connection open for up to 30 minutes. A generic notification opens the chat for a decision or answer. Review tool details there. Unsupported approval types need the Webapp. This relies on the app staying alive and connected. A killed process, Android background limits or lost connectivity can interrupt alerts. Reliable alerts after process death would need a push service or another always-on component.
+- Turn on **Setup → Reply & approval alerts** and allow Android notifications. During a request Pocket can keep the connection open for up to 30 minutes. A private notification opens chat for a decision or answer. **Hermes replied** appears once for a completed request while the app is in the background. Tap it to open chat. Android’s **Completed replies** notification channel controls the sound. Review tool details there. Unsupported approval types need the Webapp. This relies on the app staying alive and connected. A killed process, Android background limits or lost connectivity can interrupt alerts. Reliable alerts after process death would need a push service or another always-on component.
 
 ## Explore your notes
 
@@ -55,7 +55,7 @@ Graph reads note bodies into memory on the phone and keeps a small cache of link
 
 ## Optimize Agent
 
-**On the Pi**, run the [Pocket Notes installer below](#connect-obsidian) if you haven’t installed Pocket Notes 1.2 yet. The installer is unchanged from v0.5.1. The installer keeps your selected vault, upgrades the plugin to 1.2.0 and installs the [pocket-optimizer skill](../pi/pocket-optimizer/SKILL.md) in the same Hermes profile. Leave the skill enabled. Keep the existing Tailscale address. You can still use chat and browse skills without the plugin.
+**On the Pi**, use the [Pocket Notes 1.3 installer](#connect-obsidian) to update an existing installation or set up the plugin and [pocket-optimizer skill](../pi/pocket-optimizer/SKILL.md). Keep the existing Tailscale address. You can still use chat and browse skills without the plugin.
 
 **On Android**, install the APK over your existing copy. Open **Library → Formats** and check for **Synced with Obsidian**. If the Pi was offline or you just upgraded the plugin, reconnect and tap **Sync**.
 
@@ -99,6 +99,8 @@ Pocket asks Hermes to end the Markdown reply with a matching table. Its headings
 
 **Implemented** includes supported drafts marked **Needs approval**, along with approved formats marked **Active** or **Off**. Applying one draft replaces the approved version for its ID and leaves other drafts available. Unfinished drafts and those waiting for additional features stay under **Drafts**.
 
+**Preview & edit** and **Edit existing format** open a temporary preview. Close it or press Back without creating a draft. **Refine** submits feedback and creates a draft for review. **Apply changes** saves a changed rule or parent directly. Existing drafts remain available.
+
 Use the switch to pause a format. **Remove format** removes it from this phone after confirmation. Replies using that format revert to readable text. Child formats retain their current fields independently.
 
 Choose **Remove draft** on the draft card or in its editor. Confirm to remove only that draft. Work already sent to Hermes may still finish on the host. Removing a format or draft leaves existing vault copies available through **Vault history**. A restored copy needs approval again.
@@ -117,17 +119,21 @@ The plugin creates three folders in your selected vault.
 
 ## Connect Obsidian
 
+Pocket Notes 1.3 follows [Hermes’s Obsidian setting](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/skills/note-taking/obsidian/SKILL.md). Edit the existing `OBSIDIAN_VAULT_PATH` line in the active profile’s `.env` on the Pi (normally `nano ~/.hermes/.env`). Add the line if missing. Use your real absolute folder containing `.obsidian`, for example `OBSIDIAN_VAULT_PATH="/home/your-user/Documents/Travel Notes"`. Keep other settings private.
+
+The plugin checks that line on each request, then the gateway environment, then the installation fallback if neither is set. An invalid configured folder stops vault access. Changing the variable in an SSH shell alone does not update a running service. Use a trusted vault because format backups and instructions also follow this setting. Finish edits and allow pending backups to sync before switching. Previous notes and backups stay where they were. After a change, reopen the vault or tap **Refresh**, then **Library → Formats → Sync**. The phone receives the folder name and an opaque vault ID. It never receives the absolute path or credentials.
+
 Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional plugin](../pi/pocketnotes/__init__.py). The regular [Obsidian skill](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/skills/note-taking/obsidian/SKILL.md) helps the model use files. Pocket needs a direct editor with version checks. Viewing and saving ordinary notes uses the plugin directly. Edited format instructions are sent separately to the optimizer.
 
 1. Back up the vault. Check that the actual vault folder, including `.obsidian`, is present on the Pi and writable by your Hermes user. If it only exists on another device, sync it to the Pi first. Use a trusted, personal Hermes profile. **All authenticated clients with session control on that gateway can call the plugin.** The vault restriction applies to the plugin only. Existing Hermes tools retain their own permissions.
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.14/pocketnotes-v0.5.14.pyz
-echo '7379a4ad0c7d3572a7f2d7ce0e5f3862af5ca37db4c4e21fe644ea15de884108  pocketnotes-v0.5.14.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.14.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/pocketnotes-v0.5.15.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.15.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.15.pyz
 ```
 
-3. Press Enter if the suggested path is correct or type the full path to the vault. The [installer](../pi/install.py) checks `OBSIDIAN_VAULT_PATH` in the environment and Hermes home’s `.env`. Review the selected directory and type `install`. The files go under `$HERMES_HOME/plugins/pocketnotes` (normally `~/.hermes/plugins/pocketnotes`).
+3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.
 4. Wait for running tasks to finish, then enable the plugin and restart the gateway.
 
 ```bash

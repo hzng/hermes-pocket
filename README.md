@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.14/HermesPocket-v0.5.14.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.14" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/HermesPocket-v0.5.15.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.15" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.14/HermesPocket-v0.5.14.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.14">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/HermesPocket-v0.5.15.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.15">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 ## Sign in from Android
 
-Already connected? Install the APK over your current version. Keep your sign-in and app data. **No Pi update is required for v0.5.14** if you already installed Pocket Notes 1.2.
+Already connected? Install the APK over your current version. Keep your sign-in and app data. **[Upgrade Pocket Notes on the Pi](docs/phone-guide.md#connect-obsidian)** to follow the Hermes vault setting and discover additional model effort levels.
 
 1. **Pi** — Run `tailscale serve status` in your SSH terminal. Copy the HTTPS address ending in `.ts.net`. No address yet? Follow the [first-time setup](docs/remote-access.md#a-private-access-with-tailscale).
 2. **Android** — Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
@@ -32,7 +32,7 @@ Already connected? Install the APK over your current version. Keep your sign-in 
 ## What you can do
 
 - **[Photos and files](docs/phone-guide.md#images-and-reasoning)** open from the paperclip. Send PDFs, documents, spreadsheets and photos in one message, with up to four attachments total.
-- **[Reasoning effort](docs/phone-guide.md#images-and-reasoning)** lets you preview a level before you apply it to this chat. Tap the waveform beside the model. Choose **Default** to use your profile again.
+- **[Reasoning effort](docs/phone-guide.md#images-and-reasoning)** shows levels reported by Hermes for this chat’s model and provider. Tap the waveform beside the model. Choose **Default** to use your profile again.
 
 - **[Chat history](docs/phone-guide.md#chat-history)** syncs to your Pi and keeps the latest 100 messages on Android after verification. Scroll up to load older messages.
 - Tap **Chat ⌄** below the Hermes header for Chat, Library and Setup. Navigation starts collapsed.
@@ -47,7 +47,7 @@ Already connected? Install the APK over your current version. Keep your sign-in 
 - **[General tables](docs/phone-guide.md#general-tables)** show just the columns used in each answer. Item names stay pinned as you swipe. Try “table” in Optimize Agent in offline preview.
 - Tap the **mascot in Chat** to open **Vault**. Browse the folder tree, explore note links in Graph, or edit Markdown with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable vault access. The earlier plugin still supports vault browsing.
 - **Setup** shows version and profile, checks the provider and runtime, separates available models from connected apps, and lets you set the profile default with confirmation.
-- **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Approval alerts** watch active requests for up to 30 minutes while the app stays alive and connected.
+- **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Reply & approval alerts** notify you when a background request finishes or needs input. Pocket watches active requests for up to 30 minutes while connected.
 
 [Phone guide and upstream API map](docs/phone-guide.md) · [Recover access](docs/phone-guide.md#recover-access)
 

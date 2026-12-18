@@ -6,6 +6,7 @@ import re
 import os
 from pathlib import Path
 import secrets
+import shlex
 import stat
 import threading
 
@@ -20,6 +21,40 @@ class Problem(Exception):
 
 def _safe_entry(path):
     return not path.is_symlink() and not getattr(path, "is_junction", lambda: False)()
+
+
+def configured_vault(home):
+    """Read only Hermes's vault setting. Never evaluate shell syntax or return other keys."""
+    value = os.environ.get("OBSIDIAN_VAULT_PATH")
+    env = home / ".env"
+    if env.is_file():
+        for line in env.read_text(encoding="utf-8-sig").splitlines():
+            key, sep, raw = line.partition("=")
+            if sep and key.strip() in {"OBSIDIAN_VAULT_PATH", "export OBSIDIAN_VAULT_PATH"}:
+                raw = raw.strip()
+                if raw.startswith(("'", '"')):
+                    parts = shlex.split(raw, comments=True)
+                    if len(parts) != 1:
+                        raise ValueError("Invalid vault setting")
+                    value = parts[0]
+                else:
+                    value = re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+    return value
+
+
+def _vault(params):
+    configured = configured_vault(_CONFIG.parents[2])
+    value = configured if configured is not None else _CONFIG.read_text(encoding="utf-8").strip()
+    root = Path(value).expanduser()
+    if (not root.is_absolute() or root == Path(root.anchor) or not _safe_entry(root)
+            or root.resolve(strict=True) != root or not (root / ".obsidian").is_dir()
+            or not _safe_entry(root / ".obsidian")):
+        raise Problem("vault_unavailable")
+    stat = root.stat()
+    token = hashlib.sha256(f"{root}:{stat.st_dev}:{stat.st_ino}".encode()).hexdigest()
+    if params.get("vault_id") and params["vault_id"] != token:
+        raise Problem("vault_changed")
+    return root, token
 
 
 def _parts(name):
@@ -133,17 +168,14 @@ def handle(params, *, session_id=None, **kwargs):
         return {"error": "session_required"}
     try:
         with _LOCK:
-            root = Path(_CONFIG.read_text(encoding="utf-8").strip())
-            if (not root.is_absolute() or not _safe_entry(root) or root.resolve(strict=True) != root
-                    or not (root / ".obsidian").is_dir() or not _safe_entry(root / ".obsidian")):
-                raise Problem("vault_unavailable")
+            root, token = _vault(params)
             op = params.get("op")
             if op == "list":
                 names = sorted(_list(root), key=str.casefold)
                 offset = params.get("offset", 0)
                 if type(offset) is not int or offset < 0:
                     raise Problem("invalid_path")
-                return {"vault": root.name, "paths": names[offset:offset+200], "more": len(names)>offset+200}
+                return {"vault": root.name, "vault_id": token, "paths": names[offset:offset+200], "more": len(names)>offset+200}
             parts = _parts(params.get("path"))
             with _directory(root, parts[:-1]) as folder:
                 path = folder / parts[-1]
@@ -151,7 +183,7 @@ def handle(params, *, session_id=None, **kwargs):
                     data = _read(path)
                     if data is None:
                         raise Problem("missing")
-                    return {"text": data.decode("utf-8"), "version": _version(data)}
+                    return {"text": data.decode("utf-8"), "version": _version(data), "vault_id": token}
                 if op == "save":
                     if len(parts) >= 3 and parts[0] == _FORMAT_DIR and parts[1] in ("Backups", "Drafts"):
                         raise Problem("read_only")
@@ -258,10 +290,7 @@ def formats(params, *, session_id=None, **kwargs):
         with _LOCK:
             if params.get("op") in ("check", "publish"):
                 return _catalog(params)
-            root = Path(_CONFIG.read_text(encoding="utf-8").strip())
-            if (not root.is_absolute() or root == Path("/") or root.resolve(strict=True) != root
-                    or not _safe_entry(root / ".obsidian") or not (root / ".obsidian").is_dir()):
-                raise Problem("vault_unavailable")
+            root, _ = _vault(params)
             _ensure_folders(root)
             return _sync_folder(root, params)
     except Problem as exc:
@@ -277,7 +306,76 @@ def sync_history(params, *, session_id=None, **kwargs):
     return timeline(_CONFIG.parents[2], params)
 
 
+def _model_efforts(provider, model, mode):
+    """Use Hermes's model-specific declarations, never the generic wire vocabulary."""
+    from agent import reasoning_effort as reasoning
+    try:
+        explicit = reasoning.explicit_route_efforts(provider, model)
+    except (ImportError, OSError):
+        explicit = ()
+    if explicit:
+        return explicit
+    # Inventory omits aggregator supported_efforts from model.options on Hermes 1.0.3.
+    if provider in ("nous", "openrouter"):
+        from hermes_cli.inventory import _reasoning_catalog_reader
+        read = _reasoning_catalog_reader(provider)
+        detail = read(model) if read else None
+        if not detail or not detail.get("supports_reasoning"):
+            return ()
+        levels = set(detail.get("supported_efforts") or ())
+        if detail.get("mandatory"):
+            levels.discard("none")
+        elif levels and not (model.startswith("openai/") and "none" not in reasoning.codex_supported_efforts(model)):
+            levels.add("none")
+        return levels
+    if provider == "openai-codex":
+        return reasoning.route_supported_efforts(provider, model, mode)
+    if provider == "openai" and model.rsplit("/", 1)[-1].startswith(("gpt-5", "gpt-6")):
+        return reasoning.codex_supported_efforts(model)
+    if provider in ("kimi", "kimi-coding", "moonshot"):
+        return reasoning.kimi_supported_efforts(model)
+    if provider == "anthropic":
+        from agent import anthropic_adapter as adapter
+        if adapter._supports_adaptive_thinking(model):
+            levels = set(adapter.ADAPTIVE_EFFORT_MAP.values())
+            if not adapter._supports_xhigh_effort(model):
+                levels.discard("xhigh")
+            if adapter._accepts_thinking_disable(model):
+                levels.add("none")
+            return levels
+    from providers import get_provider_profile
+    profile = get_provider_profile(provider)
+    if profile:
+        return profile.supported_reasoning_efforts(model) or ()
+    return ()
+
+
+def efforts(params, *, session_id=None, **kwargs):
+    if not session_id:
+        return {"error": "session_required"}
+    model, provider = params.get("model"), params.get("provider")
+    if not all(isinstance(x, str) and 0 < len(x) <= 256 for x in (model, provider)):
+        return {"error": "invalid_model"}
+    mode = None
+    try:
+        from tui_gateway import server
+        session = server._sessions.get(session_id, {})
+        agent = server.session_runtime_view(session.get("agent"))
+        if getattr(agent, "model", None) == model and getattr(agent, "provider", None) == provider:
+            mode = getattr(agent, "api_mode", None)
+    except Exception:
+        pass  # Optional runtime metadata differs across Hermes versions.
+    try:
+        from hermes_constants import VALID_REASONING_EFFORTS
+        supported = _model_efforts(provider, model, mode)
+        levels = [x for x in ("none", *VALID_REASONING_EFFORTS) if x in supported]
+    except Exception:
+        levels = []
+    return {"model": model, "provider": provider, "reasoning_efforts": levels}
+
+
 def register(ctx):
+    ctx.register_rpc("efforts", efforts)
     ctx.register_rpc("history", sync_history)
     ctx.register_rpc("vault", handle)
     ctx.register_rpc("formats", formats)

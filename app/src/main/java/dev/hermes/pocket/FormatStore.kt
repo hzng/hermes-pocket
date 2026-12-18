@@ -3,6 +3,9 @@ package dev.hermes.pocket
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun Format.settingsChanged(rule:String,parent:String) =
+    rule.isNotBlank() && (rule.trim()!=this.rule.trim() || parent!=this.parent)
+
 internal data class Proposal(
     val key:String=newId(), val session:String="", val request:String=newId(),
     val layout:Format?=null,val feedback:List<String> = emptyList(),
@@ -75,9 +78,10 @@ internal data class Shelf(
         for(child in remaining.values.filter { it != formats[it.id] }) result=result.queue(child.backup())
         return result
     }
-    fun approved(layout:Format,key:String):Shelf{
+    // A settings edit has no draft to consume and keeps the active/off switch.
+    fun approved(layout:Format,key:String?):Shelf{
         val resolved=layout.checkParent(formats)
-        val (next,blocked)=inherit(formats,resolved.copy(missing=resolved.gaps,revision=newId(),enabled=true))
+        val (next,blocked)=inherit(formats,resolved.copy(missing=resolved.gaps,revision=newId(),enabled=key!=null || resolved.enabled))
         var result=copy(formats=next,drafts=drafts.filterNot{it.key==key},status="Applied · "+layout.title)
         for(f in next.values.filter{it!=formats[it.id]}){
             result=result.queue(f.backup())

@@ -283,8 +283,10 @@ internal class FormatStudio(
         save(shelf.withoutFormat(id))
         pump()
     }
-    fun revise(key:String,f:Format)=action {
-        if(shelf.drafts.none{it.key==key})save(shelf.updated(Proposal(key=key,layout=f)))
+    fun applySettings(original:Format,rule:String,parent:String)=action {
+        if(shelf.formats[original.id]!=original || !original.settingsChanged(rule,parent))return@action
+        save(shelf.approved(original.copy(rule=rule.trim(),parent=parent),null))
+        pump()
     }
     fun toggle(id:String)=action {
         val f=shelf.formats[id] ?: return@action

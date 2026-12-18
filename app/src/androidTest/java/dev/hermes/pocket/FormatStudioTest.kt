@@ -9,6 +9,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FormatStudioTest {
+    @Test fun changedSettingsKeepExistingDraftAndDisabledState() = runBlocking {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val name="settings-${newId()}.db"
+        val db=Store(app,name)
+        val original=Transit.example().copy(enabled=false,revision="original")
+        val pending=Proposal(layout=original.copy(rule="Still reviewing"))
+        val studio=FormatStudio(db,this){_,_->error("Offline edit sent a request")}
+        try {
+            db.saveLibrary(Shelf(formats=mapOf(original.id to original),drafts=listOf(pending)).encode())
+            studio.load()
+            studio.applySettings(original,"Only airport trips","")
+            withTimeout(4000){studio.ui.first { it.formats[original.id]?.rule=="Only airport trips" }}
+            studio.load()
+            assertFalse(studio.ui.value.formats.getValue(original.id).enabled)
+            assertEquals(pending.key,studio.ui.value.drafts.single().key)
+        }finally{
+            db.close()
+            app.deleteDatabase(name)
+        }
+    }
+
+    @Test fun replyNotificationIsPrivateAndOpensChat(){
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        org.junit.Assume.assumeTrue(TurnWatch.allowed(app))
+        val manager=app.getSystemService(android.app.NotificationManager::class.java)
+        try {
+            TurnWatch.replyReady(app)
+            val notification=runBlocking { withTimeout(4000){
+                while(manager.activeNotifications.none { it.id==TurnWatch.REPLY })delay(50)
+                manager.activeNotifications.single { it.id==TurnWatch.REPLY }.notification
+            } }
+            assertEquals("turn_reply",notification.channelId)
+            assertEquals(android.app.Notification.VISIBILITY_PRIVATE,notification.visibility)
+            assertEquals("Hermes replied",notification.extras.getString(android.app.Notification.EXTRA_TITLE))
+            assertNotNull(notification.contentIntent)
+        }finally{ TurnWatch.clearReply(app) }
+    }
+
     @Test fun optimizingFormattedReplyPreservesApprovalAndGuardsSeparateIds() = runBlocking {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val name="choice-${newId()}.db"
@@ -45,10 +83,12 @@ class FormatStudioTest {
             withTimeout(10000){
                 db.saveLibrary(Shelf(formats=mapOf(original.id to original)).encode())
                 studio.load()
-                studio.revise("edit",original)
-                studio.ui.first { it.drafts.singleOrNull()?.layout==original }
+                studio.applySettings(original,original.rule+" ",original.parent)
+                kotlinx.coroutines.yield()
+                assertTrue(studio.ui.value.drafts.isEmpty())
+                assertTrue(studio.ui.value.writes.isEmpty())
                 studio.propose("edit","Only compare fares",context,original)
-                studio.ui.first { it.drafts.single().pending!=null }
+                studio.ui.first { it.drafts.singleOrNull()?.pending!=null }
                 studio.propose("collision","Separate design",context,separate=true)
                 studio.ui.first { it.drafts.size==2 }
                 studio.load()
@@ -180,7 +220,7 @@ class FormatStudioTest {
                 studio.disconnect()
                 studio.apply(proposal.key,layout.rule,"",proposal.revision)
                 val active=studio.ui.first { it.formats.containsKey(layout.id) }.formats.getValue(layout.id)
-                studio.revise("second",active)
+                studio.propose("second","Real change",emptyList(),active)
                 val second=studio.ui.first { it.drafts.isNotEmpty() }.drafts.single()
                 studio.discard("second",second.revision)
                 studio.ui.first { it.drafts.isEmpty() }

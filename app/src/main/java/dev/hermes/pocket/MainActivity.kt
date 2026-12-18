@@ -192,6 +192,7 @@ class MainActivity:ComponentActivity() {
 @Composable internal fun Chat(s:Screen,vm:Pocket){
     val shelf by vm.studio.ui.collectAsStateWithLifecycle()
     var optimize by rememberSaveable { mutableStateOf("") }
+    var previewId by rememberSaveable { mutableStateOf("") }
     var target by rememberSaveable { mutableStateOf("") }
     var choosing by rememberSaveable { mutableStateOf("") }
     var separate by rememberSaveable { mutableStateOf(false) }
@@ -199,7 +200,7 @@ class MainActivity:ComponentActivity() {
         choosing=""
         separate=createSeparate
         optimize=newId()
-        if(edit!=null)vm.studio.revise(optimize,edit)
+        previewId=edit?.id.orEmpty()
     }
     if(choosing.isNotEmpty()){
         val applied=shelf.formats[choosing]?.takeIf { it.enabled && it.ready }
@@ -209,7 +210,7 @@ class MainActivity:ComponentActivity() {
             dismiss={choosing=""})
         else LaunchedEffect(choosing){choosing=""}
     }
-    if(optimize.isNotEmpty()) Optimize(vm.studio,shelf,optimize,s.turns,target,separate){optimize=""}
+    if(optimize.isNotEmpty()) Optimize(vm.studio,shelf,optimize,s.turns,target,separate,previewId){optimize=""}
     val scroll=rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var references by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }

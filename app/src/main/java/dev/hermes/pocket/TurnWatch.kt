@@ -16,6 +16,14 @@ class TurnWatch:Service(){
         private val request=MutableStateFlow("")
         private const val LIVE=41
         private const val REVIEW=42
+        internal const val REPLY=43
+        internal fun replyReady(c:Context){
+            if(!allowed(c))return
+            val manager=c.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel("turn_reply","Completed replies",NotificationManager.IMPORTANCE_HIGH))
+            manager.notify(REPLY,notice(c,"turn_reply","Hermes replied","Tap to open your chat"))
+        }
+        fun clearReply(c:Context){ c.getSystemService(NotificationManager::class.java).cancel(REPLY) }
         fun allowed(c:Context)= (Build.VERSION.SDK_INT<33 ||
             c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) &&
             c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
@@ -26,28 +34,29 @@ class TurnWatch:Service(){
         }
         fun display(kind:String){request.value=kind}
         fun end(){ request.value="" }
+        private fun notice(c:Context,channel:String,title:String,detail:String)=Notification.Builder(c,channel)
+            .setSmallIcon(R.drawable.ic_watch).setContentTitle(title).setContentText(detail)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(channel=="active_turn")
+            .setAutoCancel(channel=="turn_reply")
+            .setContentIntent(PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .setAction("dev.hermes.pocket.OPEN_TURN"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
     }
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
-    private fun notice(channel:String,title:String,detail:String)=Notification.Builder(this,channel)
-        .setSmallIcon(R.drawable.ic_watch).setContentTitle(title).setContentText(detail)
-        .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(channel=="active_turn")
-        .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .setAction("dev.hermes.pocket.OPEN_TURN"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-        .build()
     override fun onCreate(){
         super.onCreate()
         manager.createNotificationChannel(NotificationChannel("active_turn","Active request",NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(NotificationChannel("turn_review","Approvals and questions",NotificationManager.IMPORTANCE_HIGH))
-        startForeground(LIVE,notice("active_turn","Hermes is working","Watching this request for approvals"))
+        startForeground(LIVE,notice(this,"active_turn","Hermes is working","Watching for replies and approvals"))
         scope.launch {
             request.collect { kind ->
                 when(kind){
                     "" -> stopSelf()
                     "approval","clarify" -> if(allowed(this@TurnWatch)) {
                         val title=if(kind=="approval") "Hermes needs approval" else "Hermes has a question"
-                        manager.notify(REVIEW,notice("turn_review",title,"Open Pocket to review this request"))
+                        manager.notify(REVIEW,notice(this@TurnWatch,"turn_review",title,"Open Pocket to review this request"))
                     }
                     else -> manager.cancel(REVIEW)
                 }

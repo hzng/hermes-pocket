@@ -199,7 +199,7 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
     val close={ if(n?.dirty==true) discard=true else notes.close() }
     BackHandler(n!=null){close()}
     LaunchedEffect(s.ready){
-        if(s.ready && n==null && !v.loading && v.name.isEmpty()) notes.list()
+        if(s.ready && n==null && !v.loading) notes.list()
     }
     Column(Modifier.widthIn(max=720.dp).fillMaxSize().padding(horizontal=20.dp)){
         if(n==null){
@@ -280,8 +280,8 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
         if(!s.preview){
             Row(Modifier.fillMaxWidth().padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){
-                    Text("Approval alerts",fontWeight=FontWeight.Medium)
-                    Text("Watch an active turn for up to 30 minutes while locked. Tap the notification to review in chat.",
+                    Text("Reply & approval alerts",fontWeight=FontWeight.Medium)
+                    Text("Get notified when Hermes replies in the background or needs approval. Watches each request for up to 30 minutes.",
                         fontSize=13.sp,lineHeight=19.sp,color=Muted)
                 }
                 Switch(s.alerts && TurnWatch.allowed(context),{enable ->

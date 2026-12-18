@@ -13,6 +13,7 @@ data class Vault(val name:String="",val paths:List<String> = emptyList(),val mor
                  val conflict:Boolean=false,val missing:Boolean=false,val notice:String="")
 
 internal fun vaultError(reason:String)=when(reason){
+    "vault_changed" -> "Hermes switched vaults. Copy any unsaved text, close the editor and refresh before continuing."
     "conflict" -> "This note changed on the Pi or the name is taken. Your draft is safe here. Save a copy or discard and reload."
     "missing" -> "The note no longer exists. Refresh the vault."
     "invalid_path" -> "Use a Markdown filename in an existing vault folder. Hidden paths and links are blocked."
@@ -30,6 +31,7 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
     private val state=MutableStateFlow(Vault())
     val ui=state.asStateFlow()
     private var serial=0L
+    private var vaultId=""
     private val samples=linkedMapOf(
         "Travel/Kyoto.md" to "# Kyoto\n\n- Fushimi Inari before breakfast\n- Nishiki Market at noon\n\n[[Japan]] · [[Food map]] · [[Packing list]] · [[Photo walk]]",
         "Travel/Japan.md" to "Stops: [[Kyoto]], [[Osaka]] and [[Tokyo]]. See [[Rail passes]] and [[Budget]].",
@@ -58,7 +60,7 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
         val generation=indexVersion
         val body=if(preview) samples[path] else withTimeoutOrNull(12000) {
             suspendCancellableCoroutine<String?> { wait ->
-                request(obj("op" to "read","path" to path)){response ->
+                request(obj("op" to "read","path" to path,"vault_id" to vaultId)){response ->
                     if(wait.isActive) wait.resume(if(response.has("text"))response.str("text") else null)
                 }
             }
@@ -70,7 +72,7 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
         return found
     }
     var preview=false
-    fun reset(){ serial++; invalidateLinks(); state.value=Vault(); preview=false }
+    fun reset(){ serial++; vaultId=""; invalidateLinks(); state.value=Vault(); preview=false }
     fun interrupted(){
         if(state.value.loading){
             serial++
@@ -89,7 +91,11 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
                 else done(r)
             }
         }
-        if(!preview){request(p,callback);return}
+        if(!preview){
+            if(vaultId.isNotBlank() && (p.str("op")!="list" || p.optInt("offset")>0))p.put("vault_id",vaultId)
+            request(p,callback)
+            return
+        }
         val path=p.str("path")
         val original=samples[path]
         val hash=original?.hashCode()?.toString().orEmpty()
@@ -108,12 +114,14 @@ class Notes(private val request:(JSONObject,(JSONObject)->Unit)->Unit){
         if(!next) invalidateLinks()
         val existing=if(next)old.paths else emptyList()
         call(obj("op" to "list","offset" to existing.size)){r ->
+            vaultId=r.str("vault_id")
             state.update { it.copy(name=r.str("vault"),paths=(existing+r.strings("paths")).distinct(),
                 more=r.optBoolean("more"),loading=false,missing=false) }
         }
     }
     fun read(path:String){
         call(obj("op" to "read","path" to path)){r ->
+            if(r.has("vault_id"))vaultId=r.str("vault_id")
             if(r.str("version").isBlank()) state.update{it.copy(loading=false,problem="No note version returned.")}
             else state.update{it.copy(note=Note(path,r.str("text"),r.str("version")),loading=false,missing=false)}
         }

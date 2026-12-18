@@ -6,6 +6,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ComposerTest {
+    @Test fun vaultRefreshUnpinsOldFolderButEditsStayPinned(){
+        var last=obj()
+        val notes=Notes { p,done ->
+            last=p
+            when(p.str("op")){
+                "list" -> done(obj("vault" to "Trips","vault_id" to "old"))
+                "read" -> done(obj("text" to "old","version" to "v","vault_id" to "old"))
+                else -> done(obj("error" to "vault_changed"))
+            }
+        }
+        notes.list()
+        notes.read("Trip.md")
+        assertEquals("old",last.str("vault_id"))
+        notes.edit(Note("Trip.md","mine","v"))
+        notes.save()
+        assertEquals("old",last.str("vault_id"))
+        assertEquals("mine",notes.ui.value.note?.text)
+        assertTrue(notes.ui.value.problem.contains("switched vaults"))
+        notes.close()
+        notes.list()
+        assertFalse(last.has("vault_id"))
+    }
     private fun catalog(caps:JSONObject) = obj("provider" to "one","model" to "model",
         "providers" to JSONArray().put(obj("slug" to "one","capabilities" to obj("model" to caps)))
             .put(obj("slug" to "two","capabilities" to obj("model" to obj("reasoning" to true)))))
@@ -16,10 +38,19 @@ class ComposerTest {
         assertEquals(listOf("low","xhigh","reset"),panel.items.map{it.value})
         assertEquals("Low",panel.items.first().title)
         assertTrue(effortMenu(catalog(obj("reasoning" to false)),"","","").items.isEmpty())
-        assertEquals(listOf("low","medium","high","reset"),effortMenu(null,"","","").items.map{it.value})
+        assertTrue(effortMenu(null,"","","").items.isEmpty())
+    }
+    @Test fun useOnlyLiveLevelsForThisRoute(){
+        val extra=obj("provider" to "one","model" to "model","reasoning_efforts" to JSONArray(listOf("max","max","deep","bad value")))
+        val panel=effortMenu(null,"model","one","",extra)
+        assertEquals(listOf("max","deep","reset"),panel.items.map{it.value})
+        assertTrue(effortMenu(null,"other","one","",extra).items.isEmpty())
+        assertTrue(effortMenu(null,"model","two","",extra).items.isEmpty())
+        assertTrue(effortMenu(catalog(obj("reasoning" to false)),"model","one","",extra).items.isEmpty())
+        assertEquals("deep",reasoningChange("s","deep",3,4,panel.items).getJSONObject("payload").str("effort"))
     }
     @Test fun pickerOnlyAppliesExplicitChangesAvailableOnThisModel(){
-        val panel=effortMenu(null,"model","one","")
+        val panel=effortMenu(catalog(obj("reasoning_efforts" to JSONArray(listOf("low","high")))),"model","one","")
         assertEquals("reset",effortChoice(""))
         assertNull(panel.pendingEffort("","reset"))
         assertNull(panel.pendingEffort("low","low"))
