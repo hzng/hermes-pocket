@@ -32,7 +32,7 @@ private val Amber=Color(0xFFFFBD94)
     var expanded by remember(s.tab){ mutableStateOf(false) }
     val keyboard=LocalSoftwareKeyboardController.current
     val destinations=remember { listOf(Tab.Chat to Icons.Default.Home,
-        Tab.Skills to Icons.AutoMirrored.Filled.List,Tab.Setup to Icons.Default.Settings) }
+        Tab.Skills to Icons.AutoMirrored.Filled.List,Tab.Cron to Icons.Default.DateRange,Tab.Setup to Icons.Default.Settings) }
     fun label(tab:Tab)=if(tab==Tab.Skills)"Library" else tab.name
     BackHandler(expanded){expanded=false}
     Row(Modifier.fillMaxWidth().padding(top=9.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -97,6 +97,7 @@ private val Amber=Color(0xFFFFBD94)
                 when(s.tab){
                     Tab.Chat -> Chat(s,vm)
                     Tab.Skills -> LibraryPage(s,vm)
+                    Tab.Cron -> CronPage(s,vm)
                     Tab.Vault -> VaultPage(s,vm,notes)
                     Tab.Setup -> SetupPage(s,vm)
                 }

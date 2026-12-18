@@ -31,6 +31,49 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @RunWith(AndroidJUnit4::class)
 class GatewayTest {
+    @Test fun cronUsesCurrentProfileAndNativeAuthentication(){
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val file="cron-${newId()}.db"
+        val db=Store(app,file)
+        val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val tls=HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val trust=HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val http=OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(),trust.trustManager)
+            .retryOnConnectionFailure(false).build()
+        val server=MockWebServer()
+        server.useHttps(tls.sslSocketFactory(),false)
+        try{
+            val host=server.url("/").toString().removeSuffix("/")
+            val profile="/home/test/.hermes/profiles/travel"
+            db.seal(host,obj("user_id" to "test","access_token" to "fake"))
+            db["profile"]=profile
+            val network=Network(db,http)
+            val client=CronClient(profile){path,body -> network.cron(host,profile,path,body)}
+            val spec=starterJobs("UTC").first()
+            val job=spec.payload().put("id","one")
+            for(reply in listOf("[]",job.toString(),JSONArray().put(job).toString(),
+                """{"runs":[{"id":"local-1","ended_at":123}]}""",
+                """{"profile":"travel","messages":[{"role":"assistant","content":"The summary"}]}""")){
+                server.enqueue(MockResponse().setBody(reply))
+            }
+            assertEquals(1,client.add(listOf(spec)))
+            assertEquals("The summary",client.answer(client.runs(client.jobs().single()).single()))
+            repeat(5){ i ->
+                val request=server.takeRequest()
+                assertEquals("Bearer fake",request.getHeader("Authorization"))
+                assertEquals("travel",request.requestUrl!!.queryParameter("profile"))
+                assertEquals(if(i==1)"POST" else "GET",request.method)
+                if(i==1)assertEquals("local",JSONObject(request.body.readUtf8()).str("deliver"))
+            }
+            db["profile"]="default"
+            assertTrue(runCatching{client.jobs()}.isFailure)
+            assertEquals(5,server.requestCount)
+        }finally{
+            server.shutdown()
+            db.close()
+            app.deleteDatabase(file)
+        }
+    }
     @Test fun workspaceUsesSeparateSourcesAndNeverAutosends() = scenario(false,features=true)
     @Test fun optimizerUsesDedicatedSocketSessionAndWaitsForApproval() = scenario(false,optimizer=true)
     @Test fun chatPagesThroughAuthenticatedSocketWithoutResubmitting() = scenario(false,history=true)

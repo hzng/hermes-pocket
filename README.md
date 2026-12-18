@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/HermesPocket-v0.5.15.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.15" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/HermesPocket-v0.5.16.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.16" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/HermesPocket-v0.5.15.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.15">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/HermesPocket-v0.5.16.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.16">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -31,6 +31,7 @@ Already connected? Install the APK over your current version. Keep your sign-in 
 
 ## What you can do
 
+- **[Cron](docs/phone-guide.md#cron)** shows scheduled jobs and completed replies on your Hermes host. Review three starter schedules, add your own, pause or resume a job and run an active job on demand.
 - **[Photos and files](docs/phone-guide.md#images-and-reasoning)** open from the paperclip. Send PDFs, documents, spreadsheets and photos in one message, with up to four attachments total.
 - **[Reasoning effort](docs/phone-guide.md#images-and-reasoning)** shows levels reported by Hermes for this chat’s model and provider. Tap the waveform beside the model. Choose **Default** to use your profile again.
 

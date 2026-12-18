@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.15 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/HermesPocket-v0.5.15.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.16 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/HermesPocket-v0.5.16.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -44,6 +44,25 @@ Pocket uses the existing [Webapp image upload](https://github.com/NousResearch/h
 - **Setup** shows connection details, checks provider readiness on request, changes the session model and offers a separate confirmed default for new chats. Keep provider sign-in and advanced settings on the host or in its Webapp. Pocket has no general remote shell.
 - **Android Share** accepts plain text, including URLs. Choose Hermes Pocket, then **Ask Hermes** or **Save to Obsidian**. Review the draft before pressing Send or Save. An existing note draft must be closed before creating another.
 - Turn on **Setup → Reply & approval alerts** and allow Android notifications. During a request Pocket can keep the connection open for up to 30 minutes. A private notification opens chat for a decision or answer. **Hermes replied** appears once for a completed request while the app is in the background. Tap it to open chat. Android’s **Completed replies** notification channel controls the sound. Review tool details there. Unsupported approval types need the Webapp. This relies on the app staying alive and connected. A killed process, Android background limits or lost connectivity can interrupt alerts. Reliable alerts after process death would need a push service or another always-on component.
+
+## Cron
+
+Tap the navigation bar below Hermes and choose **Cron**, or send `/cron`. Pocket uses your existing login and the current profile on the Pi. The [Hermes scheduling API](https://github.com/NousResearch/hermes-agent/blob/v1.0.3/hermes_cli/web_routers/cron.py) handles execution. The Pi and scheduler must be running at the scheduled time. You can close Pocket. No additional Pi plugin is needed for Cron.
+
+1. **On Android**, open **Cron → Add jobs**. Tap any starter to customize the prompt, time zone or five-field cron schedule. Choose **Custom job** for a blank form.
+2. Tap **Review starter jobs** to see all missing starters together, or **Review schedule** for one job. Check the times and tap **Start jobs**. Installing the APK alone doesn't schedule work. **Offline preview** only uses temporary examples.
+3. **Jobs → Manage** lets you pause, resume or run a scheduled job now. A manual run can use tools, cost tokens and deliver results to a job’s existing destination. Check that destination first. Use the Hermes dashboard to modify or delete existing jobs.
+4. Tap **Replies** on a job or at the top for recent history across jobs. Pocket fetches up to 20 recent runs per job, initially checking the eight most recently run jobs. Open a row for the final assistant reply. Script-only records may have just an output preview. Refresh to see newly finished runs.
+
+| Starter | Schedule | What it checks |
+| --- | --- | --- |
+| Morning inbox | Daily at 08:00 | Up to five unread messages from the last 24 hours that need attention |
+| Today’s calendar | Daily at 07:30 | Events, conflicts and preparation |
+| Weekly open tasks | Friday at 17:00 | Open tasks in recently changed Obsidian notes |
+
+The starter zone comes from your phone when you create the jobs. It stays fixed when you travel. Next and last run timestamps display in the phone’s current zone. New jobs use local Hermes delivery and skip missed runs. If setup is interrupted, refresh first. Pocket skips existing job names even when paused.
+
+**Before scheduling**, check that Hermes on the Pi can read the account or vault. Pocket never asks for email credentials. The starter prompts request read-only summaries. For enforced restrictions use read-only connector permissions on the Pi. Hermes may process content through your configured model provider and retain it in cron history. Pocket loads replies on demand without adding them to the mobile chat archive. The existing background reply alerts cover chat requests only.
 
 ## Explore your notes
 
@@ -129,8 +148,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.15/pocketnotes-v0.5.15.pyz
-echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.15.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.15.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/pocketnotes-v0.5.16.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.16.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.16.pyz
 ```
 
 3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.

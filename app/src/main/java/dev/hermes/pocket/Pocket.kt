@@ -15,7 +15,7 @@ import java.net.*
 import kotlin.math.min
 
 data class Item(val title:String,val detail:String="",val value:String=title)
-enum class Tab { Chat, Skills, Vault, Setup }
+enum class Tab { Chat, Skills, Cron, Vault, Setup }
 data class Skill(val name:String,val summary:String,val enabled:Boolean,val origin:String)
 data class Panel(val title:String,val items:List<Item> = emptyList(),val note:String="")
 data class Screen(
@@ -246,6 +246,13 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     fun askShared()=runIO {
         val shared=s.pendingDraft
         s=s.copy(tab=Tab.Chat,draftInsert=if(shared.trimStart().startsWith("/")) "About this text\n$shared" else shared,pendingDraft="")
+    }
+    internal fun scheduler(screen:Screen):CronClient {
+        if(screen.preview)return sampleCron()
+        return CronClient(screen.profile){path,body ->
+            check(s.ready && !s.preview && s.host==screen.host && s.profile==screen.profile)
+            network.cron(screen.host,screen.profile,path,body)
+        }
     }
     fun navigate(tab:Tab)=runIO {
         s=s.copy(tab=tab,panel=null,detail=null,skillBody="",options=emptyList())
@@ -675,6 +682,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 "/new" -> fresh()
                 "/connectors" -> connectors()
                 "/vault" -> navigate(Tab.Vault)
+                "/cron" -> navigate(Tab.Cron)
                 "/setup" -> navigate(Tab.Setup)
                 "/compress" -> compress()
                 else -> command(text)
@@ -793,7 +801,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         completion?.cancel()
         val active=input.startsWith("/") && s.ready
         val local=listOf(Item("/model","Choose a provider and model"),Item("/new","Start a fresh context"),
-            Item("/skills","Browse your library"),Item("/connectors","See connected apps"),
+            Item("/skills","Browse your library"),Item("/cron","Scheduled jobs and replies"),Item("/connectors","See connected apps"),
             Item("/vault","Open Obsidian"),Item("/setup","Manage Hermes"),Item("/compress","Summarize context"))
         val defaults=(local+catalog).distinctBy { it.title }.filter { it.title.startsWith(input,true) }.take(8)
         s=s.copy(options=if(active) defaults else emptyList())

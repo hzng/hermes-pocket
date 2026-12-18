@@ -83,6 +83,17 @@ class Network(private val db:Store, val client:OkHttpClient=OkHttpClient.Builder
 
     internal fun uploadFile(body:RequestBody):JSONObject = authenticated(FILE_UPLOAD){ it.post(body) }
 
+    internal fun cron(host:String,profile:String,path:String,body:JSONObject?):JSONObject {
+        require(host.isNotEmpty() && profile.isNotEmpty() && path.startsWith("/api/"))
+        return authenticated(path){ request ->
+            check(host==db["host"] && profile==db["profile"] && request.build().url.toString().startsWith("$host/"))
+            if(body!=null){
+                require(path.startsWith("/api/cron/jobs"))
+                request.post(body.toString().toRequestBody("application/json".toMediaType()))
+            }
+        }
+    }
+
     private fun authenticated(path:String,configure:(Request.Builder)->Unit):JSONObject {
         val host=db["host"]
         val token=db.login()
