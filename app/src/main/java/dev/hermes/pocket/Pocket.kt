@@ -32,8 +32,9 @@ data class Screen(
     val photos:List<ChatPhoto> = emptyList(),val preparingAttachments:Boolean=false,val uploading:Boolean=false,
     val files:List<ChatFile> = emptyList(),
     val previews:Map<String,List<android.graphics.Bitmap>> = emptyMap(),
-    val provider:String="",val effort:String="",val changingEffort:Boolean=false
+    val provider:String="",val effort:String="",val changingEffort:Boolean=false,val changingModel:Boolean=false
 ) {
+    val changingSetting get() = changingModel || changingEffort
     val attachmentCount get() = photos.size + files.size
     val last get() = turns.lastOrNull()
     val busy get() = last?.busy==true
@@ -66,6 +67,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private var session=""
     private var epoch=""
     private var sequence=0L
+    private var pendingConfirmation:ModelConfirmation?=null
     private var revision=0L
     private var generation=0L
     private var active=false
@@ -373,9 +375,10 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         socket?.cancel()
         socket=null
         callbacks.clear()
+        pendingConfirmation=null
         early.clear()
         s=s.copy(ready=false,challenge=null,status="Offline",activity="",options=emptyList(),reviewId="",
-            changingEffort=false,panel=s.panel?.takeUnless { it.title==EFFORT_PANEL })
+            changingEffort=false,changingModel=false,panel=s.panel?.takeUnless { it.title in setOf(EFFORT_PANEL,CONFIRM_SESSION_MODEL,"Models") })
     }
     private fun offline(msg:String, retry:Boolean){
         disconnect()
@@ -558,7 +561,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(seq>=0 && seq<=sequence) return
         sequence=maxOf(sequence,seq)
         generation=maxOf(generation,e.optLong("execution_generation"),p.optLong("execution_generation"))
-        revision=maxOf(revision,p.optLong("revision"))
+        revision=maxOf(revision,e.optLong("revision"),p.optLong("revision"))
         when(e.str("type")){
             "approval.request","clarify.request" -> {
                 val kind=e.str("type").substringBefore(".")
@@ -571,8 +574,24 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 s=s.copy(challenge=null)
                 watch()
             }
+            "session.updated" -> if(p.str("operation") in setOf("model","reasoning")){
+                val operation=p.str("operation")
+                val version=p.pickVersion()
+                when(p.str("status")){
+                    "refused" -> s=s.copy(error=pickRefusal(operation,p))
+                    "confirmation_required" -> s=s.copy(error="Hermes needs your approval. Choose the model again to review it.")
+                    "", "applied", "committed", "ok" -> if(version==pickVersion){
+                        if(operation=="model" && p.str("model").isNotBlank()){
+                            db["model"]=p.str("model")
+                            s=s.copy(model=p.str("model"),provider=p.str("provider").ifBlank { s.provider },
+                                effort=p.str("effort"),panel=s.panel?.takeUnless { it.title==EFFORT_PANEL })
+                        }else if(operation=="reasoning" && p.has("effort"))s=s.copy(effort=p.str("effort"))
+                    }
+                }
+            }
             "session.info" -> {
                 val model=p.str("model").ifBlank { s.model }
+                if(model.isNotBlank() && model!=s.model)db["model"]=model
                 val provider=p.str("provider").ifBlank { s.provider }
                 val changed=model!=s.model || provider!=s.provider
                 s=s.copy(model=model,provider=provider,panel=s.panel?.takeUnless{changed && it.title==EFFORT_PANEL},
@@ -670,7 +689,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
                 else -> ""
             }
         }
-        if(!s.ready || s.busy || s.uploading || s.preparingAttachments || s.changingEffort || text.isBlank()) return@runIO
+        if(!s.ready || s.busy || s.uploading || s.preparingAttachments || s.changingSetting || text.isBlank()) return@runIO
         s=s.copy(options=emptyList(),error="")
         if(text.startsWith('/')){
             if(hasAttachments){
@@ -820,11 +839,11 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             }
         }
     }
-    fun closePanel()=runIO { s=s.copy(panel=null) }
+    fun closePanel()=runIO { pendingConfirmation=null; s=s.copy(panel=null) }
     fun clearError()=runIO { s=s.copy(error="") }
     fun fresh()=runIO { if(!s.busy && s.ready) s=s.copy(panel=Panel("Fresh context",note="Keep every message here and start the next turn with a new model context.")) }
     fun renew()=runIO {
-        if(s.busy || !s.ready || s.uploading || s.changingEffort) return@runIO
+        if(s.busy || !s.ready || s.uploading || s.changingSetting) return@runIO
         s=s.copy(panel=null,effort="",provider="")
         session=if(s.preview) newId() else ""
         if(!s.preview) {
@@ -837,7 +856,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(s.panel?.title==title) s=s.copy(panel=Panel(title,items,if(items.isEmpty()) empty else ""))
     }
     fun reasoning()=runIO {
-        if(!s.ready || s.busy || s.changingEffort || s.uploading)return@runIO
+        if(!s.ready || s.busy || s.changingSetting || s.uploading)return@runIO
         val loading=Panel(EFFORT_PANEL,note="Checking this model…")
         s=s.copy(panel=loading)
         val model=s.model
@@ -862,26 +881,123 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         }
     }
     fun chooseEffort(level:String)=runIO {
-        if(!s.ready || s.busy || s.changingEffort || s.uploading || s.panel?.title!=EFFORT_PANEL ||
+        if(!s.ready || s.busy || s.changingSetting || s.uploading || s.panel?.title!=EFFORT_PANEL ||
             s.panel?.items?.none { it.value==level }!=false)return@runIO
         val selected=level.takeUnless { it=="reset" }.orEmpty()
         val offered=s.panel?.items.orEmpty()
         s=s.copy(panel=null,error="")
         if(s.preview){s=s.copy(effort=selected);return@runIO}
-        s=s.copy(changingEffort=true)
-        val expected=revision
-        rpc("session.mutate",reasoningChange(session,level,revision,generation,offered)){r ->
-            if(r==null || r.optLong("revision",-1)<expected || !r.has("execution_generation") ||
-                r.str("operation")!="reasoning" || !r.has("effort") || r.str("effort")!=selected){
-                s=s.copy(changingEffort=false,error="Couldn’t confirm reasoning effort. Reconnect to check the model.")
+        submitPick(reasoningChange(session,level,revision,generation,offered))
+    }
+
+    private val pickVersion get()=PickVersion(revision,generation)
+    private fun adopt(v:PickVersion){
+        revision=maxOf(revision,v.revision)
+        generation=maxOf(generation,v.generation)
+    }
+
+    private fun submitPick(params:JSONObject,item:Item?=null,retry:Boolean=true) {
+        val operation=params.str("operation")
+        val source=params.str("session_id")
+        val version=PickVersion(params.getLong("expected_revision"),params.getLong("expected_generation"))
+        val originalModel=s.model
+        val originalProvider=s.provider
+        val startPanel=s.panel
+        val label=if(item==null)"Reasoning effort" else "Model"
+        fun finish(error:String=""){
+            s=s.copy(changingEffort=false,changingModel=false,error=error)
+        }
+        fun unconfirmed()=finish("$label change unconfirmed. Check the active model in Setup before trying again.")
+        fun rejected(data:JSONObject,code:Int=0) {
+            if(source!=session)return
+            val newer=version.retryVersion(data)
+            if(newer!=null){
+                val safe=pickVersion.accepts(newer) && originalModel==s.model && originalProvider==s.provider
+                adopt(newer)
+                if(retry && safe && s.ready && !s.busy && !params.getJSONObject("payload").has("confirm")){
+                    // The exact earlier mutation was refused. A new revision needs a new request ID.
+                    val next=JSONObject(params.toString()).put("request_id",newId())
+                        .put("expected_revision",revision).put("expected_generation",generation)
+                    submitPick(next,item,retry=false)
+                    return
+                }
+            }
+            finish(pickRefusal(operation,data,code))
+        }
+        s=s.copy(changingModel=item!=null,changingEffort=item==null,error="")
+        rpc("session.mutate",params,onError={ error ->
+            rejected(error.optJSONObject("data") ?: error,error.optInt("code"))
+        }){ result ->
+            if(source!=session)return@rpc
+            if(result==null || result.str("session_id")!=source || result.str("operation")!=operation){
+                unconfirmed()
+                return@rpc
+            }
+            when(result.str("status")){
+                "confirmation_required" -> {
+                    val warning=item?.let { modelWarning(source,it,version,result) }
+                    if(warning==null || version!=pickVersion || s.panel!==startPanel){
+                        finish("Hermes needs confirmation. Reopen the model picker to review this change.")
+                    }else{
+                        finish()
+                        pendingConfirmation=warning
+                        s=s.copy(panel=warning.panel)
+                    }
+                    return@rpc
+                }
+                "refused" -> { rejected(result);return@rpc }
+                "deferred" -> {
+                    result.pickVersion()?.let { adopt(it) }
+                    finish()
+                    if(s.panel===startPanel)s=s.copy(panel=Panel("Change queued",
+                        note="Hermes will check this setting after the current task finishes."))
+                    return@rpc
+                }
+                "", "applied","committed","ok" -> Unit
+                else -> { unconfirmed();return@rpc }
+            }
+            val receipt=result.pickVersion()
+            if(receipt==null || !pickVersion.accepts(receipt)){
+                unconfirmed()
+                return@rpc
+            }
+            adopt(receipt)
+            if(item==null){
+                val selected=params.getJSONObject("payload").str("effort")
+                if(!result.has("effort") || result.str("effort")!=selected ||
+                    (selected.isEmpty() && !result.isNull("effort") && result.opt("effort")!="") ||
+                    originalModel!=s.model || originalProvider!=s.provider)unconfirmed()
+                else {finish();s=s.copy(effort=selected)}
             }else{
-                revision=maxOf(revision,r.getLong("revision"))
-                generation=maxOf(generation,r.getLong("execution_generation"))
-                s=s.copy(changingEffort=false,effort=selected)
+                val model=result.str("model")
+                if(model.isBlank()){unconfirmed();return@rpc}
+                val provider=result.str("provider").ifBlank { item.value }
+                val effort=when{
+                    result.has("effort")->result.str("effort")
+                    model==s.model && provider==s.provider->s.effort
+                    else->""
+                }
+                db["model"]=model
+                finish()
+                s=s.copy(model=model,provider=provider,effort=effort)
             }
         }
     }
+
+    fun confirmModel()=runIO {
+        val pending=pendingConfirmation ?: return@runIO
+        if(s.panel!==pending.panel)return@runIO
+        pendingConfirmation=null
+        s=s.copy(panel=null)
+        if(!s.ready || s.busy || s.changingSetting || session!=pending.session || pickVersion!=pending.version){
+            s=s.copy(error="This session changed. Choose the model again to review the current warning.")
+            return@runIO
+        }
+        submitPick(modelChange(session,pending.item,pending.version,pending.token),pending.item,retry=false)
+    }
+
     fun models(forProfile:Boolean=false)=runIO {
+        if(s.changingSetting)return@runIO
         val title=if(forProfile)"Default model" else "Models"
         s=s.copy(panel=Panel(title,note="Loading providers…"))
         if(s.preview) show(title,listOf(Item("Sonnet","Example provider"),Item("Gemini Flash","Example provider")),"")
@@ -895,26 +1011,17 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         } else show(title,emptyList(),"Reconnect to load providers.")
     }
     fun choose(item:Item)=runIO {
-        if(s.busy || !s.ready) return@runIO
-        if(s.panel?.title=="Default model"){
+        val panel=s.panel ?: return@runIO
+        if(s.busy || !s.ready || s.changingSetting || panel.title !in setOf("Models","Default model") ||
+            item !in panel.items)return@runIO
+        if(panel.title=="Default model"){
             s=s.copy(panel=Panel("Change profile default",listOf(item),
                 "Use ${item.title} via ${item.detail} for new sessions on this profile? This affects other clients. Your current chat keeps its model."))
             return@runIO
         }
         s=s.copy(panel=null)
         if(s.preview) { s=s.copy(model=item.title,effort=""); return@runIO }
-        rpc("session.mutate",obj("session_id" to session,"request_id" to newId(),"operation" to "model",
-            "expected_revision" to revision,"expected_generation" to generation,
-            "payload" to obj("model" to item.title,"provider" to item.value))){ r ->
-            if(r==null || r.str("status")=="confirmation_required")
-                s=s.copy(error="Model unchanged. Check the Pi for confirmation or reconnect.")
-            else {
-                revision=r.optLong("revision",revision)
-                generation=r.optLong("execution_generation",generation)
-                db["model"]=item.title
-                s=s.copy(model=item.title,provider=item.value,effort="")
-            }
-        }
+        submitPick(modelChange(session,item,pickVersion),item)
     }
     fun applyDefault()=runIO {
         if(!s.ready || s.busy || s.preview) return@runIO
@@ -1008,7 +1115,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(s.ready && !s.busy) s=s.copy(panel=Panel("Compact context",note="Hermes will summarize older context. Your messages stay visible here. This can use model tokens."))
     }
     fun confirmCompress()=runIO {
-        if(!s.ready || s.busy || s.panel?.title!="Compact context") return@runIO
+        if(!s.ready || s.busy || s.changingSetting || s.panel?.title!="Compact context") return@runIO
         s=s.copy(panel=Panel("Compaction",note="Preparing a summary…"))
         if(s.preview){s=s.copy(panel=Panel("Compaction",note="Preview only. No changes made."));return@runIO}
         rpc("session.mutate",obj("session_id" to session,"operation" to "compress","payload" to obj(),

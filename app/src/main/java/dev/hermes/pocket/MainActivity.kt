@@ -310,7 +310,7 @@ class MainActivity:ComponentActivity() {
                     field()
                 } })
             HorizontalDivider(Modifier.padding(start=7.dp,end=7.dp,bottom=5.dp),color=Color.White.copy(.075f))
-            val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.preparingAttachments
+            val idle=s.ready && !s.busy && !s.uploading && !s.changingSetting && !s.preparingAttachments
             val widthPx=LocalWindowInfo.current.containerSize.width
             val splitTools=with(LocalDensity.current){ widthPx<385.dp.roundToPx() || fontScale>1.12f }
             if(splitTools) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -351,7 +351,8 @@ class MainActivity:ComponentActivity() {
 @Composable private fun RowScope.ModelControls(s:Screen,vm:Pocket,idle:Boolean){
     Box(Modifier.weight(1f)) {
         TextButton({vm.models()},enabled=idle,contentPadding=PaddingValues(horizontal=3.dp)){
-            Text(s.model.substringAfterLast("/").ifBlank { "Model" },Modifier.weight(1f,fill=false),color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(if(s.changingModel)"Switching…" else s.model.substringAfterLast("/").ifBlank { "Model" },
+                Modifier.weight(1f,fill=false),color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
             Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
         }
     }
@@ -452,7 +453,13 @@ class MainActivity:ComponentActivity() {
         Column(Modifier.fillMaxWidth().padding(horizontal=22.dp)){
             Text(panel.title,fontSize=24.sp,fontWeight=FontWeight.SemiBold)
             Spacer(Modifier.height(14.dp))
-            if(panel.title=="Change profile default" || panel.title=="Confirm model cost"){
+            if(panel.title==CONFIRM_SESSION_MODEL){
+                Text(panel.note,Modifier.heightIn(max=320.dp).verticalScroll(rememberScrollState()))
+                Row(Modifier.fillMaxWidth().padding(vertical=14.dp),horizontalArrangement=Arrangement.End){
+                    TextButton({vm.closePanel()}){Text("Cancel")}
+                    Button({vm.confirmModel()},enabled=!s.busy && s.ready && !s.changingSetting){Text("Switch in this chat")}
+                }
+            } else if(panel.title=="Change profile default" || panel.title=="Confirm model cost"){
                 Text(panel.note)
                 Row {
                     TextButton({vm.closePanel()}){Text("Cancel")}

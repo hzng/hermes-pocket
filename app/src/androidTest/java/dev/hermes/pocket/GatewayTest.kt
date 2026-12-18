@@ -190,10 +190,135 @@ class GatewayTest {
         }
     }
 
+    private suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
+        withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
+
+    private enum class Pick { Warning, Cancel, EffortConflict, Twice, Denied, WrongReceipt, Deferred, Lost }
+
+    @Test fun modelRetriesConflictThenWaitsForConsent()=scenario(false,pick=Pick.Warning)
+    @Test fun cancelModelWarningNeverForwardsConfirmation()=scenario(false,pick=Pick.Cancel)
+    @Test fun effortRefreshesARejectedGenerationOnce()=scenario(false,pick=Pick.EffortConflict)
+    @Test fun secondModelConflictIsSurfaced()=scenario(false,pick=Pick.Twice)
+    @Test fun effortRefusalIsActionableAndPrivate()=scenario(false,pick=Pick.Denied)
+    @Test fun unrelatedReceiptDoesNotChangeModel()=scenario(false,pick=Pick.WrongReceipt)
+    @Test fun lostModelReceiptResumesWithoutResubmitting()=scenario(false,pick=Pick.Lost)
+    @Test fun queuedModelIsNotYetActive()=scenario(false,pick=Pick.Deferred)
+
+    private class PickerGateway(val pick:Pick) {
+        val requests=java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+        fun respond(params:JSONObject,sid:String,ws:WebSocket,frame:JSONObject):JSONObject? {
+            requests.add(params)
+            val n=requests.size
+            val payload=params.getJSONObject("payload")
+            val op=params.str("operation")
+            val response=obj("session_id" to sid,"operation" to op)
+            fun refuse(reason:String):JSONObject? {
+                val data=obj("reason" to reason,"revision" to n+1,"execution_generation" to n+2)
+                ws.send(obj("jsonrpc" to "2.0","id" to frame.getString("id"),"error" to
+                    obj("code" to -32000,"message" to "private server detail","data" to data)).toString())
+                return null
+            }
+            if(pick==Pick.Lost){
+                ws.close(1001,"lost mutation reply")
+                return null
+            }
+            if(pick==Pick.Denied)return refuse("permission_denied")
+            if(n==1 && pick==Pick.EffortConflict)return refuse("stale_generation")
+            if(pick==Pick.Twice || (n==1 && pick==Pick.Warning))return refuse("revision_conflict")
+            if(pick==Pick.Deferred)return response.put("status","deferred").put("revision",1).put("execution_generation",1)
+            if((pick==Pick.Warning || pick==Pick.Cancel) && !payload.has("confirm")){
+                return response.put("status","confirmation_required").put("confirm","test-proof")
+                    .put("confirm_message","This model costs more.").put("target_model","small").put("target_provider","demo")
+            }
+            if(pick==Pick.WrongReceipt)response.put("session_id","somebody-else")
+            response.put("revision",3).put("execution_generation",4)
+            return if(op=="reasoning")response.put("effort","high")
+            else response.put("model","small-resolved").put("provider","demo")
+        }
+    }
+
+    private suspend fun verifyPicker(first:Pocket,server:PickerGateway,sid:String) {
+        val pick=server.pick
+        val requests=server.requests
+        val effort=pick==Pick.EffortConflict || pick==Pick.Denied
+        if(effort){
+            first.reasoning()
+            waitFor(first){it.panel?.items?.any { item -> item.value=="high" }==true}
+            first.chooseEffort("high")
+        }else{
+            first.models()
+            val item=waitFor(first){it.panel?.items?.singleOrNull()?.title=="small"}.panel!!.items.single()
+            first.choose(item)
+        }
+        when(pick){
+            Pick.Warning,Pick.Cancel->{
+                val waiting=waitFor(first){it.panel?.title==CONFIRM_SESSION_MODEL}
+                assertEquals("test-model",waiting.model)
+                assertTrue(waiting.panel!!.note.contains("costs more"))
+                assertFalse(waiting.panel!!.note.contains("test-proof"))
+                if(pick==Pick.Cancel){
+                    first.closePanel().join()
+                    first.confirmModel().join()
+                    assertEquals(1,requests.size)
+                    assertEquals("test-model",first.ui.value.model)
+                }else{
+                    assertEquals(2,requests.size)
+                    first.confirmModel()
+                    val done=waitFor(first){it.model=="small-resolved" && !it.changingSetting}
+                    assertEquals("demo",done.provider)
+                    assertEquals(3,requests.size)
+                    assertEquals("test-proof",requests.last().getJSONObject("payload").str("confirm"))
+                }
+            }
+            Pick.EffortConflict->{
+                waitFor(first){it.effort=="high" && !it.changingSetting}
+                assertEquals(2,requests.size)
+            }
+            Pick.Lost->{
+                val restored=waitFor(first){it.ready && it.model=="recovered-model"}
+                assertFalse(restored.changingSetting)
+                assertEquals(1,requests.size)
+            }
+            Pick.Deferred->{
+                val queued=waitFor(first){it.panel?.title=="Change queued"}
+                assertEquals("test-model",queued.model)
+                assertEquals(1,requests.size)
+            }
+            else->{
+                val failed=waitFor(first){it.error.isNotEmpty() && !it.changingSetting}
+                assertEquals("test-model",failed.model)
+                assertEquals("",failed.effort)
+                assertTrue(failed.ready)
+                assertFalse(failed.error.contains("private server detail"))
+                val reason=when(pick){
+                    Pick.Denied -> "permission_denied"
+                    Pick.Twice -> "revision_conflict"
+                    else -> "unconfirmed"
+                }
+                assertTrue(failed.error,failed.error.contains(reason))
+                assertEquals(if(pick==Pick.Twice)2 else 1,requests.size)
+            }
+        }
+        assertEquals(requests.size,requests.map { it.getString("request_id") }.distinct().size)
+        requests.forEachIndexed { index,request ->
+            assertEquals(sid,request.getString("session_id"))
+            assertEquals(if(index==0)1 else 2,request.getInt("expected_revision"))
+            assertEquals(if(index==0)1 else 3,request.getInt("expected_generation"))
+            val payload=request.getJSONObject("payload")
+            if(effort)assertEquals("high",payload.getString("effort"))
+            else {
+                assertEquals("small",payload.getString("model"))
+                assertEquals("demo",payload.getString("provider"))
+            }
+            if(index<2)assertFalse(payload.has("confirm"))
+        }
+    }
+
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
                          refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false,
                          history:Boolean=false,photos:Boolean=false,reasoning:Boolean=false,
-                         documents:Boolean=false) = runBlocking {
+                         documents:Boolean=false,pick:Pick?=null) = runBlocking {
+        val picker=pick?.let { PickerGateway(it) }
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
         val cert=HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("pi.test").build()
@@ -327,7 +452,9 @@ class GatewayTest {
                                         }
                                     "plugin.pocketnotes.vault" -> if(params.str("session_id")==sid && params.str("op")=="list")
                                         obj("vault" to "Travel","paths" to JSONArray().put("Trip.md")) else obj("error" to "invalid_path")
-                                    "session.mutate" -> {
+                                    "session.mutate" -> if(picker!=null){
+                                        picker.respond(params,sid,webSocket,frame) ?: return
+                                    }else{
                                         if(!reasoning || params.str("operation")!="reasoning" ||
                                             params.str("session_id")!=sid || params.optLong("expected_revision")!=1L ||
                                             params.optLong("expected_generation")!=1L ||
@@ -393,7 +520,10 @@ class GatewayTest {
                                     }
                                     "session.events.since" -> obj("replay_epoch" to "one","snapshot_required" to (!drop || ambiguous),
                                         "events" to JSONArray().put(tool()))
-                                    "session.resume" -> if(drop && !ambiguous) snapshot().put("pending",JSONArray().put(receipt().put("input_id",submission))) else snapshot()
+                                    "session.resume" -> if(pick==Pick.Lost && picker?.requests?.isNotEmpty()==true)
+                                        snapshot().put("revision",2).put("execution_generation",2)
+                                            .put("info",obj("model" to "recovered-model","provider" to "demo"))
+                                    else if(drop && !ambiguous) snapshot().put("pending",JSONArray().put(receipt().put("input_id",submission))) else snapshot()
                                     "session.transcript" -> obj("session_id" to sid,"rows" to JSONArray(),"next_cursor" to JSONObject.NULL)
                                     "prompt.receipt" -> {
                                         if(params.str("admission_id")!="owner-id" || !params.optBoolean("include_result")) return
@@ -428,8 +558,6 @@ class GatewayTest {
             }
             val first=Pocket(app,db,Network(db,client)){ browser.complete(it.toHttpUrl()) }
             first.foreground(true)
-            suspend fun waitFor(vm:Pocket,condition:(Screen)->Boolean):Screen =
-                withTimeoutOrNull(16000){ vm.ui.first(condition) } ?: error("Timed out at ${vm.ui.value}")
             if(history){
                 val latest=waitFor(first){it.archiveStatus.startsWith("History synced")}
                 assertEquals("Question 26",latest.turns.first().question)
@@ -575,6 +703,13 @@ class GatewayTest {
                 return@runBlocking
             }
             waitFor(first){it.ready}
+            if(picker!=null){
+                verifyPicker(first,picker,sid)
+                assertEquals(0,submitCount.get())
+                first.foreground(false)
+                waitFor(first){it.status=="Offline"}
+                return@runBlocking
+            }
             if(reasoning){
                 first.reasoning()
                 val choices=waitFor(first){it.panel?.items?.isNotEmpty()==true}.panel!!.items

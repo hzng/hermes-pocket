@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.18" width="302"></a><br>
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.18">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.19/HermesPocket-v0.5.19.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.19" width="302"></a><br>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.19/HermesPocket-v0.5.19.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.19">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@ A format ID identifies the layout. The short code above a draft identifies a par
 
 ## Sign in from Android
 
-Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.18.
+Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.19.
 
 1. **Pi or computer** · Follow the [first-time Tailscale guide](docs/remote-access.md#a-private-access-with-tailscale). If Serve is already running, use `tailscale serve status` to find your HTTPS address ending in `.ts.net`.
 2. **Android** · Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
