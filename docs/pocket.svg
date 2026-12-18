@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="302" viewBox="0 0 1280 302" role="img" aria-labelledby="name desc">
+  <title id="name">Hermes Pocket</title>
+  <desc id="desc">Your Hermes Agent on Android. Sprig floats over a moonlit pine forest.</desc>
+  <defs>
+    <clipPath id="edge"><rect width="1280" height="302" rx="34"/></clipPath>
+    <radialGradient id="sky" cx=".8" cy=".53" r=".73">
+      <stop stop-color="#2c705c"/><stop offset=".39" stop-color="#18463d"/><stop offset="1" stop-color="#0e191b"/>
+    </radialGradient>
+    <linearGradient id="type"><stop stop-color="#dbffae"/><stop offset="1" stop-color="#76ebc9"/></linearGradient>
+    <radialGradient id="skin" cx=".29" cy=".08" r="1.06">
+      <stop stop-color="#efffc9"/><stop offset=".52" stop-color="#bafa84"/><stop offset="1" stop-color="#60deb1"/>
+    </radialGradient>
+    <linearGradient id="leaf" x2=".28" y2="1"><stop stop-color="#f1ffa6"/><stop offset="1" stop-color="#72eb90"/></linearGradient>
+    <path id="pine" d="M0 0L-8 19L-5 18L-14 34L-9 32L-19 51L-3 49V58H3V49L19 51L9 32L14 34L5 18L8 19Z"/>
+    <path id="star" d="M0-12Q1-1 11 0Q1 1 0 12Q-1 1-11 0Q-1-1 0-12"/>
+  </defs>
+  <g clip-path="url(#edge)">
+    <path fill="url(#sky)" d="M0 0H1280V302H0Z"/>
+    <g fill="none" stroke="#aff7cb" stroke-width="1.5" opacity=".15">
+      <circle cx="1002" cy="156" r="134"/>
+      <circle cx="1002" cy="156" r="155" stroke-dasharray="2 8"/>
+      <circle cx="1002" cy="156" r="187"/>
+    </g>
+    <path fill="#437867" opacity=".55" d="M527 302Q639 265 739 232L781 217L823 227L939 207L1031 219L1130 191L1178 197L1280 155V302Z"/>
+    <path fill="#25594d" d="M330 302Q524 284 647 245Q710 227 769 247L878 224L998 251L1080 244L1220 202L1280 213V302Z"/>
+    <path fill="#143c37" d="M0 274Q235 247 419 275T718 258Q780 241 855 262T1052 264Q1142 224 1280 231V302H0Z"/>
+    <g fill="#133b34">
+      <use xlink:href="#pine" transform="translate(1107 203) scale(.95)"/>
+      <use xlink:href="#pine" transform="translate(1143 176) scale(1.36)"/>
+      <use xlink:href="#pine" transform="translate(1181 179) scale(1.24)"/>
+      <use xlink:href="#pine" transform="translate(726 218) scale(.86)"/>
+      <use xlink:href="#pine" transform="translate(759 199) scale(1.2)"/>
+    </g>
+    <path fill="#0b2425" d="M0 258Q130 256 285 276T614 274Q746 251 872 279T1121 255Q1217 226 1280 214V302H0Z"/>
+    <g fill="#0b2425">
+      <use xlink:href="#pine" transform="translate(1258 96) scale(2.9)"/>
+      <use xlink:href="#pine" transform="translate(1202 154) scale(1.95)"/>
+      <use xlink:href="#pine" transform="translate(1153 197) scale(1.32)"/>
+      <use xlink:href="#pine" transform="translate(805 187) scale(1.85)"/>
+      <use xlink:href="#pine" transform="translate(763 227) scale(1.04)"/>
+      <use xlink:href="#pine" transform="translate(851 238) scale(.95)"/>
+    </g>
+    <g fill="#dcffb1">
+      <use xlink:href="#star" transform="translate(1120 91) scale(1.35)"/>
+      <use xlink:href="#star" transform="translate(880 173) scale(.82)"/>
+      <use xlink:href="#star" transform="translate(807 67) scale(.58)"/>
+      <use xlink:href="#star" transform="translate(1206 38) scale(.5)"/>
+      <circle cx="1146" cy="136" r="3"/><circle cx="892" cy="51" r="3"/><circle cx="719" cy="125" r="2"/>
+      <circle cx="1160" cy="49" r="2"/><circle cx="764" cy="158" r="2.5"/><circle cx="1115" cy="187" r="2"/>
+    </g>
+    <g transform="translate(1002 149) rotate(-6) scale(3.3) translate(-54 -54)">
+      <path fill="#66e9b7" d="M54 39C45 40 39 35 38 27C47 26 53 30 54 39Z"/>
+      <path fill="url(#leaf)" d="M52 39C51 28 58 21 69 21C69 31 63 38 52 39Z"/>
+      <path fill="url(#skin)" d="M51 35C68 33 81 41 82 57C84 72 73 81 56 82C39 83 27 75 26 61C25 46 34 36 51 35Z"/>
+      <path stroke="#fff" opacity=".68" stroke-width="2" stroke-linecap="round" fill="none" d="M37 46Q40 42 45 41"/>
+      <g fill="#10251e"><rect x="41" y="51" width="7" height="14" rx="3.5"/><rect x="59" y="51" width="7" height="14" rx="3.5"/></g>
+      <g fill="#f7fff5"><circle cx="44" cy="55" r="1.3"/><circle cx="62" cy="55" r="1.3"/></g>
+      <g fill="#ffa077" opacity=".52"><ellipse cx="38" cy="65" rx="3" ry="1.4"/><ellipse cx="69" cy="65" rx="3" ry="1.4"/></g>
+    </g>
+    <g font-family="Arial,Helvetica,sans-serif">
+      <text x="70" y="148" font-size="93" font-weight="700" letter-spacing="-4.5" fill="#f2faf7">Hermes <tspan fill="url(#type)">Pocket</tspan></text>
+      <text x="76" y="204" font-size="34" fill="#c1d8d0">Your Hermes Agent on Android</text>
+    </g>
+  </g>
+</svg>

@@ -1,72 +1,115 @@
-<h1 align="center">Hermes Pocket</h1>
-
-<p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
+<h1 align="center"><img src="docs/pocket.svg" width="100%" alt="Hermes Pocket — Your Hermes Agent on Android"></h1>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.18" width="328"></a>
+  Keep one conversation with <a href="https://github.com/NousResearch/hermes-agent">Hermes</a>, turn replies into reusable layouts, and edit your Obsidian notes from your phone.
 </p>
 
 <p align="center">
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.18" width="302"></a><br>
   <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.18">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.18">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">
-  <img src="docs/chat.png" alt="One chat with collapsed tool activity and linked text" width="23%">
-  <img src="docs/cron.png" alt="Next scheduled job and controls for reading replies" width="23%">
-  <img src="docs/skills.png" alt="Searchable skill library" width="23%">
-  <img src="docs/graph.png" alt="Interactive Obsidian link graph in offline preview" width="23%">
+  <a href="#sign-in-from-android">Quick start</a> ·
+  <a href="#pocket-or-hermes-mobile">Compare apps</a> ·
+  <a href="#reply-formats">Format IDs</a> ·
+  <a href="docs/phone-guide.md">Guide</a>
 </p>
+
+<p align="center">
+  <a href="docs/chat.png"><img src="docs/chat.png" width="31%" alt="Chat showing a Kyoto day plan with collapsed tool calls and linked places"></a>
+  <a href="docs/transit.png"><img src="docs/transit.png" width="31%" alt="Optimize Agent preview with two bus tickets, a transfer and an alternative departure"></a>
+  <a href="docs/graph.png"><img src="docs/graph.png" width="31%" alt="Obsidian graph showing how the Japan note connects to Kyoto, Osaka and other notes"></a>
+</p>
+<p align="center"><em>Chat &nbsp; · &nbsp; Transit timeline &nbsp; · &nbsp; Obsidian graph</em><br>
+<sub>Android screenshots from the offline preview. Tap any screen for the full image.</sub></p>
+
+## Try it without a server
+
+Choose **Try offline preview** on the sign-in screen. Hold the Kyoto reply, tap **Optimize Agent**, type `timeline`, then tap **Create preview**. You’ll see the sample bus itinerary above. Tap the leafy mascot in Chat to explore the sample vault.
+
+Preview changes are temporary. For live replies, Pocket connects directly to the Hermes Webapp on your own computer or Pi over HTTPS. You can use Wi-Fi or mobile data without routing messages through WhatsApp or Discord.
+
+## Pocket or Hermes Mobile?
+
+Both Android apps connect to a Hermes host and support chat, model selection, skills and scheduled jobs. **Pocket is a good fit if most of your work starts in chat and ends in a note, a decision or a plan.** If you spend more time managing the server, [Hy4ri’s Hermes Mobile](https://github.com/Hy4ri/hermes-mobile#features) has a broader set of admin tools.
+
+| What matters to you | Hermes Pocket | [Hermes Mobile](https://github.com/Hy4ri/hermes-mobile#features) |
+| --- | --- | --- |
+| Picking up a conversation | One timeline stays visible through model switches, compaction and fresh contexts. | Browse separate sessions or jump into recent conversations from the launcher. |
+| Keeping history on the host | With Pocket Notes, the host archives verified exchanges. Pocket keeps the latest 100 messages offline and loads older pages on scroll. | Keeps local chat history in Android’s Room database. |
+| Working with the answer | Approve a reusable reply layout, then follow a ticket, compare rows or edit a linked vault note. | Organize work on Kanban boards and track milestones. |
+| Checking scheduled work | Read recent job replies in a separate inbox. Start with an email, calendar or weekly tasks template. | Manage jobs and opt into completion alerts while connected. |
+| Managing Hermes | Check the active profile, choose a model and change reasoning effort when supported. | Manage profiles and plugins, inspect live logs and edit environment settings. |
+
+Pocket’s **[optional host plugin](#optional-pi-setup)** enables live Obsidian access, history sync and Optimize Agent. See [Pocket’s phone guide](docs/phone-guide.md) and [Hermes Mobile’s feature list](https://github.com/Hy4ri/hermes-mobile#features) for details.
+
+## Reply formats
+
+**Teach Pocket how you want a recurring answer to look.** For example, ask for each bus leg on its own ticket, with the backup departure underneath. That keeps a backup bus from looking like the next stop.
+
+1. Hold a reply and choose **Optimize Agent**. Edit the existing format or create one. Review the context before sharing it with a separate Hermes session.
+2. Describe the change, tap **Create preview**, then review the sample and matching rule. Tap **Apply format** when you’re happy with it.
+3. If a new control needs app code, tap **Copy Codex prompt**. For a new Codex session, select **Include setup context** before copying. The draft waits for a compatible build. Once supported, find it under **Library → Formats → Implemented → Needs approval**.
+
+| Built-in layout | Format ID | What you see |
+| --- | --- | --- |
+| [Transit timeline](docs/phone-guide.md#transit-timeline) | `travel.transit.timeline.v1` | Tickets in travel order, with notes, alternatives and timetable links under each leg. |
+| [Flight comparison](docs/phone-guide.md#flight-comparison) | `travel.flights.table.v1` | Flight numbers stay visible as you swipe across departure and arrival details. |
+| [General table](docs/phone-guide.md#general-tables) | `general.table.v1` | A pinned item column and up to 11 additional columns. Empty columns stay hidden. |
+
+A format ID identifies the layout. The short code above a draft identifies a particular revision. **Implemented** means Pocket can render it. **Active** means you approved it. [Manage drafts, rules and backups →](docs/phone-guide.md#manage-formats)
+
+## Everyday use
+
+<p align="center">
+  <a href="docs/skills.png"><img src="docs/skills.png" width="30%" alt="Library search and enabled skills"></a>
+  <a href="docs/cron.png"><img src="docs/cron.png" width="30%" alt="Cron jobs showing Morning inbox scheduled and Today’s calendar paused"></a>
+  <a href="docs/tree.png"><img src="docs/tree.png" width="30%" alt="Expanded Obsidian folder tree with travel notes"></a>
+</p>
+
+- **[Chat](docs/phone-guide.md#everyday-use)** · Type `/` for commands or `@` to reference a skill or note. Expand tool activity when you want details. If the connection drops after Send, Pocket checks the original request before offering recovery.
+- **[Photos, files and effort](docs/phone-guide.md#images-and-reasoning)** · Attach up to four photos or documents together, including PDFs. Tap the waveform for the reasoning levels reported for the selected model.
+- **[Obsidian](docs/phone-guide.md#explore-your-notes)** · Open the tree or graph and edit Markdown. If a note changed elsewhere, reload it or save a copy. Android Share opens a draft for **Ask Hermes** or **Save to Obsidian**.
+- **[Cron](docs/phone-guide.md#cron)** · Review and schedule **Morning inbox**, **Today’s calendar** or **Weekly open tasks**. Check account access first. Jobs run on your host, can use model tokens and start only after you confirm. Read results under **Cron → Replies**.
+- **[Chat alerts](docs/phone-guide.md#shortcuts)** · Enable **Setup → Reply & approval alerts**. Pocket can watch an active chat request for up to 30 minutes while connected. Android background limits can interrupt alerts. Cron results stay in the Replies panel.
 
 ## Sign in from Android
 
-Already connected? Install the APK over your current version. Keep your sign-in and app data. **[Upgrade Pocket Notes on the Pi](docs/phone-guide.md#connect-obsidian)** to follow the Hermes vault setting and discover additional model effort levels.
+Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.18.
 
-1. **Pi** — Run `tailscale serve status` in your SSH terminal. Copy the HTTPS address ending in `.ts.net`. No address yet? Follow the [first-time setup](docs/remote-access.md#a-private-access-with-tailscale).
-2. **Android** — Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
-3. **Browser** — Check the server name. If asked for a username and password, use the **Hermes Webapp account** created on your Pi. SSH and Nous have separate credentials.
-4. **Android** — Tap **Open Hermes Pocket**. If the browser stays open, switch back through **Recent apps**. Wait for **Connected** below Hermes.
+1. **Pi or computer** · Follow the [first-time Tailscale guide](docs/remote-access.md#a-private-access-with-tailscale). If Serve is already running, use `tailscale serve status` to find your HTTPS address ending in `.ts.net`.
+2. **Android** · Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
+3. **Phone browser** · Verify the server name. For password sign-in, use the Hermes Webapp account you created on the host. SSH and Nous accounts have separate credentials.
+4. **Android** · Tap **Open Hermes Pocket** or return through **Recent apps**. Wait for **Connected** below Hermes. Expand the navigation pill to open Chat, Library, Cron or Setup.
 
-[Sign-in help](docs/remote-access.md#sign-in-help) · [Internet tunnel](docs/remote-access.md#b-internet-access-without-an-android-vpn) · [Security and privacy](SECURITY.md)
+[Sign-in help](docs/remote-access.md#sign-in-help) · [Internet access without an Android VPN](docs/remote-access.md#b-internet-access-without-an-android-vpn) · [Recover access](docs/phone-guide.md#recover-access)
 
-## What you can do
-
-- **[Cron](docs/phone-guide.md#cron)** shows scheduled jobs and completed replies on your Hermes host. Review three starter schedules, add your own, pause or resume a job and run an active job on demand.
-- **[Photos and files](docs/phone-guide.md#images-and-reasoning)** open from the paperclip. Send PDFs, documents, spreadsheets and photos in one message, with up to four attachments total.
-- **[Reasoning effort](docs/phone-guide.md#images-and-reasoning)** shows levels reported by Hermes for this chat’s model and provider. Tap the waveform beside the model. Choose **Default** to use your profile again.
-
-- **[Chat history](docs/phone-guide.md#chat-history)** syncs to your Pi and keeps the latest 100 messages on Android after verification. Scroll up to load older messages.
-- Tap **Chat ⌄** below the Hermes header for Chat, Library and Setup. Navigation starts collapsed.
-
-- **Chat** keeps one visible conversation through model changes, compaction and fresh contexts. Stream replies, expand tool details, follow links and type `/` for suggestions. A dropped connection triggers delivery checks before any retry.
-- Type `@` or tap **@** to add up to five note paths and enabled skill names to your message. Review the chips before sending.
-- Hold a message and choose **[Optimize Agent](docs/phone-guide.md#optimize-agent)**. Edit the format used by a reply or create a separate one. Review the preview before applying it. When copying a prompt to a new Codex session, check **Include setup context** to add project and design instructions.
-- When a draft needs a new component, review **Hermes output format** and **Prompt**. Tap **Copy Codex prompt** to get the identifier, example fields and design instructions in one copy.
-- **Library → Formats** groups versions by format ID. Supported drafts move to **Implemented** automatically. Check the draft code, then tap **Needs approval** to preview and apply it. Remove a format or draft separately, or restore an earlier copy from Obsidian.
-- **[Transit timeline](docs/phone-guide.md#transit-timeline)** shows each leg’s notes, schedule changes, alternatives and timetable link directly beneath its ticket. Try “timeline” in Optimize Agent in offline preview.
-- **[Flight comparison](docs/phone-guide.md#flight-comparison)** lists one flight per row. Swipe to see arrival details while the flight number stays pinned. Try “flights” in Optimize Agent in offline preview.
-- **[General tables](docs/phone-guide.md#general-tables)** show just the columns used in each answer. Item names stay pinned as you swipe. Try “table” in Optimize Agent in offline preview.
-- Tap the **mascot in Chat** to open **Vault**. Browse the folder tree, explore note links in Graph, or edit Markdown with conflict warnings. [Install Pocket Notes once on the Pi](docs/phone-guide.md#connect-obsidian) to enable vault access. The earlier plugin still supports vault browsing.
-- **Setup** shows version and profile, checks the provider and runtime, separates available models from connected apps, and lets you set the profile default with confirmation.
-- **Android Share** opens a draft for Ask Hermes or Save to Obsidian. **Reply & approval alerts** notify you when a background request finishes or needs input. Pocket watches active requests for up to 30 minutes while connected.
-
-[Phone guide and upstream API map](docs/phone-guide.md) · [Recover access](docs/phone-guide.md#recover-access)
+> [!IMPORTANT]
+> Use a trusted personal host. A Webapp login can grant operator privileges. This unofficial preview has debugging disabled and uses the original Android debug signing certificate for updates. Tests use a simulated gateway. Read the [security notes](SECURITY.md) before connecting sensitive tools or data.
 
 ## Optional Pi setup
 
-Chat and sign-in work without Pocket Notes. For history sync, Vault and Optimize Agent, run the [combined Pocket Notes installer on the Pi](docs/phone-guide.md#connect-obsidian) once. Skip earlier installers. Leave Pocket open until **Setup → Chat history** reports **History synced**. Unsynced messages stay on your phone.
+Chat, skills and cron work with your existing Hermes connection. [Install Pocket Notes on the host](docs/phone-guide.md#connect-obsidian) for Obsidian, Optimize Agent and [chat history sync](docs/phone-guide.md#chat-history).
+
+Keep Pocket open until **Setup → Chat history** shows **History synced**. Unsynced messages stay on the phone and can exceed the cache limit. Without the plugin, history stays local. Clearing app data or forgetting the connection loses this installation’s timeline.
+
+## Meet Sprig
+
+Tap Sprig on the sign-in screen for a wink. In Chat, the blue thinking dots turn into a mint scanning gaze during tool calls. An amber exclamation mark means Hermes needs you. Tap Sprig to open your vault.
 
 <p align="center">
-  <img src="docs/navigation.png" width="35%" alt="Expanded navigation under the Hermes header">
-  <img src="docs/optimize.png" width="35%" alt="Previewing two Kyoto place cards and the rule for using them">
+  <a href="docs/sprig.gif"><img src="docs/sprig.png" width="680" alt="Sprig’s seven expressions and Android launcher icon"></a><br>
+  <a href="docs/sprig.gif">Watch Sprig in motion</a>
 </p>
 
-## Try the app
+## For developers
 
-Download the APK on a trusted Android device, open it and choose **Install**. Launch Hermes Pocket and tap **Try offline preview** to explore a sample chat without signing in. Send a message for a scripted reply, tap a tool row or expand the sources. Leave preview through Setup.
+[Source and API map](docs/phone-guide.md#upstream-implementation-map) · [Security model](SECURITY.md) · [Design notes](design/React-Bits-review.md)
 
-> [!IMPORTANT]
-> This unofficial preview has debugging disabled and retains the original Android debug signing certificate for updates. Tests use a simulated gateway. Read the [security notes](SECURITY.md) before connecting sensitive tools or data.
+<details>
+<summary><strong>Connection, storage and recovery</strong></summary>
 
 ## Connection details
 
@@ -91,6 +134,11 @@ Once connected, tap **Check again** if needed. Pocket reads pending work, replay
 
 This recovery option is limited to older messages. Fresh ambiguous sends and unknown outcomes stay protected against retries.
 
+</details>
+
+<details>
+<summary><strong>Protocol and delivery checks</strong></summary>
+
 ## Protocol and failure behavior
 
 The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-agent/tree/v1.0.3), with v1.0.4 as a second target.
@@ -102,6 +150,11 @@ The source baseline is [Hermes v1.0.3](https://github.com/NousResearch/hermes-ag
 - Slash suggestions use `commands.catalog` and `complete.slash`. Shortcuts include `/model`, `/skills`, `/new`, `/compress`, `/setup`, `/vault` and `/connectors`. Other supported commands use `command.dispatch`. Interactive workflows can require the Webapp.
 - Model choices come from `model.options`. Session changes use `session.mutate`. Connected apps use `connectors.list`. Approval and clarification replies use `approval.respond` and `clarify.respond`. See the [upstream files and API methods](docs/phone-guide.md#upstream-implementation-map).
 - Pocket Notes adds chat history, vault access and format synchronization to the existing authenticated connection. The [plugin source](pi/pocketnotes/__init__.py), [optimizer skill](pi/pocket-optimizer/SKILL.md) and [installer](pi/install.py) are included.
+
+</details>
+
+<details>
+<summary><strong>Build the APK and run tests</strong></summary>
 
 ## Build and verify
 
@@ -120,19 +173,16 @@ For live acceptance, use a harmless read-only tool on the dedicated session. Loc
 
 Test the optional plugin on Linux with `python3 -B -m unittest discover -s pi`. Build an installer with `python3 pi/build.py pocketnotes.pyz`.
 
+</details>
+
+<details>
+<summary><strong>Native UI, motion and credits</strong></summary>
+
 ## Interface and motion
 
 The app adapts public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. The [component review](design/React-Bits-review.md) covers the full public source snapshot. [Mention Deck](https://reactbits.dev/micro/mention-deck), [Branched Menu](https://reactbits.dev/micro/branched-menu) and [Aero Shards](https://reactbits.dev/backgrounds/aero-shards) inspired the composer and vault. The effort picker adapts [Rubber Segment](https://reactbits.dev/micro/rubber-segment) and [Wake Slider](https://reactbits.dev/micro/wake-slider) with a native segmented control and a short waveform animation. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
 
 Output supports headings, simple numbered and bulleted lists, quotes, bold, inline code, copyable fenced code, and labeled web links. It is a Markdown subset. Unsupported syntax may appear literally. Source initials are local. Expanding sources shows destination hosts. Only following a link opens the browser. The working timer measures elapsed time on the phone since Send, including disconnection.
-
-## Sprig
-
-Tap Sprig on the sign-in screen for a wink. In Chat, tapping Sprig opens your vault. The blue thinking dots change to a mint scanning gaze when Hermes uses a tool. An amber exclamation mark means Hermes needs your attention. Sprig celebrates completed replies and looks worried after an error.
-
-[![Sprig’s seven expressions and the app icon](docs/sprig.png)](docs/sprig.gif)
-
-[Watch the animation](docs/sprig.gif) · The app respects the Android setting to remove animations.
 
 [Sprig.kt](app/src/main/java/dev/hermes/pocket/Sprig.kt) blends five projected vector poses from [Open Mascot Studio](https://github.com/0oooh/open-mascot-studio/tree/b83ca3863f4e35424342d42538873af1bacddf9f). [SprigMotion.kt](app/src/main/java/dev/hermes/pocket/SprigMotion.kt) controls blinking, posture and leaf movement. The MIT notice is included. Use Node 20+ and that source revision to rebuild the base poses. The APK uses native vector drawing.
 
@@ -142,3 +192,5 @@ node design/preview.mjs
 ```
 
 The second command writes an interactive Sprig.html file alongside the project directory using the checked-in gallery. To capture fresh frames, run the SprigTest instrumentation test with the argument `-e sprigPreview true`. It writes 80 PNGs to the debug app cache at 20 frames per second.
+
+</details>
