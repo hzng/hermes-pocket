@@ -27,6 +27,10 @@ Pocket draws these controls locally with Jetpack Compose. The [React Bits compon
 - **Spotlight Card** inspired the fixed corner light on cards. The next scheduled job gets a cached landscape with its time on the left. Neither effect needs a continuous animation.
 - **Prompt Bar** separates the message from the controls. On narrow screens and at larger font sizes, the model and effort controls move to a separate row.
 
+## Sprig in v0.5.18
+
+The [Squish Switch](https://reactbits.dev/micro/squish-switch) interaction inspired the squash and stretch when Sprig jumps. Scaling one axis by the reciprocal of the other keeps the body area stable. [Spring Check](https://reactbits.dev/micro/spring-check) inspired a smaller second hop on completion. Both are sampled on the Compose drawing pass. When Android animations are disabled, the expression and color still convey the agent state.
+
 ## Coverage
 
 Each entry has JS/CSS, JS/Tailwind, TS/CSS and TS/Tailwind source. Signals below come from inspecting JS/CSS and demo props. GPU means shader or 3D code markers. RAF means a requestAnimationFrame call is present. Reduced means an explicit reduced motion check. Tap includes click handlers. Common prop examples are sampled from demo definitions. A blank does not rule out a delegated behavior.

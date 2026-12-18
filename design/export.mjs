@@ -20,7 +20,3 @@ const points=raw.map(paths=>paths.map(path=>{
 }))
 for(const frame of points)frame.forEach((path,i)=>{if(path.length!==points[0][i].length)throw Error('topology changed')})
 writeFileSync('app/src/main/assets/sprig.json', JSON.stringify(points))
-writeFileSync('app/src/main/res/drawable/pebble.xml',`<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="560" android:viewportHeight="560">
-    <path android:fillColor="#151815" android:pathData="M0,0H560V560H0Z"/>
-    ${raw[0].map((path,i)=>'<path android:fillColor="'+(i?d.face.eyeColor:d.blob.color)+'" android:pathData="'+path+'"/>').join('\n    ')}
-</vector>\n`)

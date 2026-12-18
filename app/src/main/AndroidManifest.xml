@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
-    <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/private_data" android:usesCleartextTraffic="false" android:label="Hermes Pocket" android:icon="@drawable/pebble" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/private_data" android:usesCleartextTraffic="false" android:label="Hermes Pocket" android:icon="@mipmap/sprig_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".TurnWatch" android:foregroundServiceType="dataSync" android:exported="false" android:stopWithTask="true"/>
         <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true" android:launchMode="singleTask">
             <intent-filter>

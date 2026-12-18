@@ -39,7 +39,8 @@ data class Screen(
     val busy get() = last?.busy==true
     val mood get() = when {
         error.isNotEmpty() || last?.review==true || last?.phase==Phase.Failed -> Mood.Error
-        challenge!=null -> Mood.Curious
+        challenge!=null -> Mood.Approval
+        uploading || preparingAttachments || (busy && activity.isNotEmpty()) -> Mood.Working
         busy || login -> Mood.Thinking
         success -> Mood.Success
         else -> Mood.Idle

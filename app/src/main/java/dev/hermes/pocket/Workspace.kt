@@ -42,7 +42,7 @@ private val Amber=Color(0xFFFFBD94)
     BackHandler(expanded){expanded=false}
     Row(Modifier.fillMaxWidth().padding(top=9.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
         Box(Modifier.size(54.dp).clip(CircleShape).background(Lime.copy(.055f))
-            .border(1.dp,Lime.copy(.17f),CircleShape).padding(3.dp)
+            .border(1.dp,Lime.copy(.17f),CircleShape)
             .clickable(onClickLabel="Open Obsidian vault"){keyboard?.hide();vm.navigate(Tab.Vault)}){
             Sprig(mood,Modifier.fillMaxSize())
         }

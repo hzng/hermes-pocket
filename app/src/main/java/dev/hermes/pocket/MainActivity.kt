@@ -121,7 +121,11 @@ class MainActivity:ComponentActivity() {
             drawCircle(Lime,3.5f*u,center+Offset(120*u,56*u))
             drawCircle(Lime.copy(.6f),2.5f*u,center+Offset(-132*u,-22*u))
         }
-        Sprig(mood,Modifier.size(165.dp))
+        var tap by remember { mutableIntStateOf(0) }
+        Sprig(mood,Modifier.size(173.dp).clickable(
+            interactionSource=remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication=null,enabled=mood==Mood.Idle || mood==Mood.Curious,
+            onClickLabel="Make Sprig wink"){ tap++ },tap)
     }
 }
 @Composable private fun Welcome(s:Screen,vm:Pocket){

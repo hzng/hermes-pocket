@@ -3,12 +3,12 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.17/HermesPocket-v0.5.17.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.17" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.18" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.17/HermesPocket-v0.5.17.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.17">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.18/HermesPocket-v0.5.18.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.18">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
@@ -128,11 +128,17 @@ Output supports headings, simple numbered and bulleted lists, quotes, bold, inli
 
 ## Sprig
 
-Original lime pebble character. The [Open Mascot Studio](https://github.com/0oooh/open-mascot-studio/tree/b83ca3863f4e35424342d42538873af1bacddf9f) definition is in design/sprig.json. The MIT notice is included. The build bundles five projected vector poses, drawn and interpolated by Sprig.kt with separate eye movement and blink timing. It honors disabled system animations. Rebuild the poses with Node 20+ and a checkout of that revision. No Node runtime ships in the app.
+Tap Sprig on the sign-in screen for a wink. In Chat, tapping Sprig opens your vault. The blue thinking dots change to a mint scanning gaze when Hermes uses a tool. An amber exclamation mark means Hermes needs your attention. Sprig celebrates completed replies and looks worried after an error.
+
+[![Sprig’s seven expressions and the app icon](docs/sprig.png)](docs/sprig.gif)
+
+[Watch the animation](docs/sprig.gif) · The app respects the Android setting to remove animations.
+
+[Sprig.kt](app/src/main/java/dev/hermes/pocket/Sprig.kt) blends five projected vector poses from [Open Mascot Studio](https://github.com/0oooh/open-mascot-studio/tree/b83ca3863f4e35424342d42538873af1bacddf9f). [SprigMotion.kt](app/src/main/java/dev/hermes/pocket/SprigMotion.kt) controls blinking, posture and leaf movement. The MIT notice is included. Use Node 20+ and that source revision to rebuild the base poses. The APK uses native vector drawing.
 
 ```text
 node design/export.mjs /path/to/open-mascot-studio
 node design/preview.mjs
 ```
 
-The second command writes an interactive Sprig.html file alongside the project directory.
+The second command writes an interactive Sprig.html file alongside the project directory using the checked-in gallery. To capture fresh frames, run the SprigTest instrumentation test with the argument `-e sprigPreview true`. It writes 80 PNGs to the debug app cache at 20 frames per second.
