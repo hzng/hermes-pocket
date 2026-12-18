@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.16 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/HermesPocket-v0.5.16.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.17 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.17/HermesPocket-v0.5.17.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -148,8 +148,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/pocketnotes-v0.5.16.pyz
-echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.16.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.16.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.17/pocketnotes-v0.5.17.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.17.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.17.pyz
 ```
 
 3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.

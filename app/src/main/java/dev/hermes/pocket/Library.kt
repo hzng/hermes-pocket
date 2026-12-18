@@ -27,13 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable internal fun LibraryPage(s:Screen,vm:Pocket){
     var formats by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()){
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=8.dp)){
-            listOf("Skills","Formats").forEachIndexed {i,name ->
-                SegmentedButton(selected=formats==(i==1),onClick={formats=i==1},
-                    colors=SegmentedButtonDefaults.colors(activeContainerColor=Lime.copy(.14f),activeContentColor=Lime),
-                    shape=SegmentedButtonDefaults.itemShape(i,2)){Text(name)}
-            }
-        }
+        PocketSwitch(listOf("Skills","Formats"),if(formats)1 else 0,
+            Modifier.padding(horizontal=18.dp,vertical=8.dp)){formats=it==1}
         if(formats)FormatsPage(vm.studio) else SkillsPage(s,vm)
     }
 }
@@ -88,7 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 group.approved?.let { f ->
                     item(key="format-"+f.id){
                         Column(Modifier.padding(start=indent).fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp)).background(Card).padding(16.dp)){
+                            .spotlight(Lime).padding(16.dp)){
                             Row(verticalAlignment=Alignment.CenterVertically){
                                 Column(Modifier.weight(1f)){
                                     Text(if(f.enabled)"Active" else "Off",color=if(f.enabled)Lime else Muted,fontSize=13.sp)
@@ -107,7 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 items(group.drafts,key={"draft-"+it.key}){d ->
                     val code=codes.getValue(d.key)
                     Column(Modifier.padding(start=indent).fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(Card).clickable{open=d.key}.padding(16.dp)){
+                        .spotlight(Lilac,RoundedCornerShape(18.dp)).clickable{open=d.key}.padding(16.dp)){
                         Text("Draft $code",color=Muted,fontFamily=FontFamily.Monospace,fontSize=13.sp)
                         Text(d.name,fontWeight=FontWeight.Medium,fontSize=18.sp)
                         Text(when{

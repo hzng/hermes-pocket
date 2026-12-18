@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,7 +22,16 @@ import kotlinx.coroutines.*
 import java.time.ZoneId
 
 private val warning=Color(0xFFFFBD94)
-private val surface=RoundedCornerShape(18.dp)
+internal fun jobMark(name:String):Pair<Glyph,Color>{
+    val lower=name.lowercase()
+    return when {
+        "mail" in lower || "inbox" in lower -> Glyph.Mail to Mint
+        "calendar" in lower -> Glyph.Calendar to Lilac
+        "task" in lower -> Glyph.Task to Peach
+        else -> Glyph.Clock to Lime
+    }
+}
+
 private fun cronError(e:Exception):String = when((e as? Status)?.code){
     401,403 -> "Hermes denied access. Check your signed-in profile."
     400,422 -> "Hermes rejected the request. Check the schedule and time zone."
@@ -134,19 +144,14 @@ private fun cronError(e:Exception):String = when((e as? Status)?.code){
         Row(verticalAlignment=Alignment.CenterVertically){
             Text("Cron",Modifier.weight(1f),fontSize=26.sp,fontWeight=FontWeight.SemiBold)
             IconButton({notice="";refresh++},enabled=enabled){Icon(Icons.Default.Refresh,"Refresh cron")}
-            Button({editor=true},enabled=enabled && error.isBlank()){Text("＋ Add jobs")}
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical=12.dp).background(Card,RoundedCornerShape(15.dp)).padding(4.dp)){
-            for(history in listOf(false,true)){
-                val active=history==replies
-                TextButton({switch(history)},Modifier.weight(1f).heightIn(min=44.dp),enabled=!writing,
-                    shape=RoundedCornerShape(12.dp),
-                    colors=ButtonDefaults.textButtonColors(containerColor=if(active)Lime else Color.Transparent,
-                        contentColor=if(active)Ink else Muted)){
-                    Text(if(history)"Replies" else "Jobs  ·  ${jobs.size}",fontWeight=FontWeight.SemiBold)
-                }
+            Button({editor=true},enabled=enabled && error.isBlank(),contentPadding=PaddingValues(horizontal=15.dp,vertical=10.dp)){
+                Icon(Icons.Default.Add,null,Modifier.size(18.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Add jobs")
             }
         }
+        PocketSwitch(listOf("Jobs  ·  ${jobs.size}","Replies"),if(replies)1 else 0,
+            Modifier.padding(vertical=10.dp),enabled=!writing){switch(it==1)}
         if(busy || writing)LinearProgressIndicator(Modifier.fillMaxWidth(),color=Lime,trackColor=Line)
         LazyColumn(state=list,contentPadding=PaddingValues(top=6.dp,bottom=32.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -159,8 +164,9 @@ private fun cronError(e:Exception):String = when((e as? Status)?.code){
                     Text("No jobs yet",fontSize=20.sp)
                     Text("Set up your morning inbox, calendar brief and weekly task review with Add jobs.",color=Muted)
                 }
+                val upcoming=jobs.firstOrNull{!it.paused && !it.finished && it.next>System.currentTimeMillis()}
                 items(jobs,key={it.id}){ job ->
-                    JobCard(job,enabled,{switch(true,job.id)}){change=job to it}
+                    JobCard(job,job==upcoming,enabled,{switch(true,job.id)}){change=job to it}
                 }
                 if(jobs.isNotEmpty())item{
                     Text("Next run times use the phone’s time zone. Schedules stay in their configured zone.",fontSize=13.sp,color=Muted)
@@ -169,12 +175,19 @@ private fun cronError(e:Exception):String = when((e as? Status)?.code){
                 if(selected!=null)item{TextButton({switch(true)}){ Text("All jobs  /  "+selected.name) }}
                 if(runs.isEmpty() && enabled && error.isBlank())item{ Text("No completed replies yet.",color=Muted) }
                 items(runs,key={it.job.id+"/"+it.id}){run ->
-                    Column(Modifier.fillMaxWidth().background(Card,surface).clickable(enabled=ready){opened=run}.padding(16.dp)){
-                        Text(cronWhen(run.at),color=Muted,fontSize=13.sp)
-                        Text(run.job.name,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-                        if(run.preview.isNotBlank())Text(run.preview,color=Muted,maxLines=3,fontSize=14.sp)
-                        Text(run.status.replace('_',' ')+"  ·  "+if(run.document)"View output preview  ›" else "Read reply  ›",
-                            Modifier.padding(top=9.dp),color=Lime,fontSize=14.sp)
+                    val (mark,tone)=jobMark(run.job.name)
+                    Column(Modifier.fillMaxWidth().spotlight(tone).clickable(enabled=ready){opened=run}.padding(16.dp)){
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            IconTile(mark,tone)
+                            Column(Modifier.weight(1f)){
+                                Text(run.job.name,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                                Text(cronWhen(run.at),color=Muted,fontSize=13.sp)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint=Muted)
+                        }
+                        if(run.preview.isNotBlank())Text(run.preview,Modifier.padding(top=12.dp),color=Muted,maxLines=3,fontSize=14.sp)
+                        Text(run.status.replace('_',' ')+"  ·  "+if(run.document)"View output preview" else "Read reply",
+                            Modifier.padding(top=8.dp),color=if(run.status in listOf("failed","error"))Peach else tone,fontSize=14.sp)
                     }
                 }
                 if(filter.isEmpty() && jobs.size>count)item{
@@ -186,28 +199,59 @@ private fun cronError(e:Exception):String = when((e as? Status)?.code){
     }
 }
 
-@Composable private fun JobCard(job:CronTask,enabled:Boolean,history:()->Unit,change:(CronAction)->Unit){
+@Composable private fun JobCard(job:CronTask,upcoming:Boolean,enabled:Boolean,history:()->Unit,change:(CronAction)->Unit){
     var expanded by rememberSaveable(job.id){mutableStateOf(false)}
-    Column(Modifier.fillMaxWidth().background(Card,surface).padding(16.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            Text(job.name,Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-            Text(job.state.replaceFirstChar { it.uppercase() },color=if(job.paused || job.finished)Muted else Lime,fontSize=13.sp)
+    val (mark,tone)=jobMark(job.name)
+    val statusTone=when {
+        job.paused -> Lilac
+        job.finished -> Muted
+        job.state=="error" -> Peach
+        else -> Lime
+    }
+    Column(Modifier.fillMaxWidth().spotlight(if(upcoming)Mint else tone,strong=upcoming)){
+        if(upcoming){
+            Column(Modifier.fillMaxWidth().horizon().padding(start=18.dp,end=104.dp,top=17.dp,bottom=17.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Mark(Glyph.Clock,Lime,Modifier.size(16.dp))
+                    Text("NEXT UP",fontWeight=FontWeight.SemiBold,color=Lime,letterSpacing=1.4.sp,fontSize=12.sp)
+                }
+                Text(job.name,Modifier.padding(top=8.dp,bottom=3.dp),fontWeight=FontWeight.SemiBold,
+                    letterSpacing=(-.55).sp,fontSize=23.sp,lineHeight=27.sp)
+                Text(cronWhen(job.next),fontSize=14.sp,lineHeight=20.sp,color=Color(0xFFE0F3EA))
+            }
         }
-        Text(scheduleLabel(job.schedule)+if(job.zone.isBlank())"" else " · "+job.zone,
-            Modifier.padding(vertical=6.dp),color=Muted,fontSize=14.sp)
-        if(!job.paused && !job.finished && job.next>0)Text("Next  "+cronWhen(job.next),fontSize=15.sp)
-        if(job.last>0)Text("Last  "+cronWhen(job.last)+"  "+job.status,color=Muted,fontSize=13.sp)
-        if(job.error.isNotBlank())Text(job.error,color=warning,fontSize=14.sp)
-        HorizontalDivider(Modifier.padding(top=12.dp),color=Line)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(history){Text("Replies  ›")}
-            if(!job.finished)TextButton({expanded=!expanded}){Text(if(expanded)"Close" else "Manage")}
-        }
-        if(expanded && !job.finished){
-            Text("Delivery · "+job.delivery,color=Muted,fontSize=13.sp)
-            Row{
-                for(a in if(job.paused)listOf(CronAction.Resume) else listOf(CronAction.Pause,CronAction.Run)){
-                    TextButton({change(a)},enabled=enabled){Text(a.title)}
+        Column(Modifier.padding(horizontal=16.dp).padding(top=14.dp,bottom=3.dp)){
+            if(!upcoming)Row(Modifier.padding(bottom=10.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                IconTile(mark,tone)
+                Text(job.name,Modifier.weight(1f),fontSize=18.sp,lineHeight=23.sp,fontWeight=FontWeight.SemiBold)
+                Badge(job.state.replaceFirstChar{it.uppercase()},statusTone,true)
+            }
+            Text(scheduleLabel(job.schedule)+if(job.zone.isBlank())"" else " · "+job.zone,
+                color=Color(0xFFDDE6E1),fontSize=14.sp,lineHeight=20.sp)
+            if(!upcoming && !job.paused && !job.finished && job.next>0)Text("Next  "+cronWhen(job.next),fontSize=14.sp)
+            if(job.last>0)Text("Last  "+cronWhen(job.last)+"  "+job.status,Modifier.padding(top=4.dp),
+                color=Muted,fontSize=13.sp,lineHeight=18.sp)
+            if(job.error.isNotBlank())Text(job.error,Modifier.padding(top=6.dp),color=warning,fontSize=14.sp)
+            HorizontalDivider(Modifier.padding(top=12.dp),color=Line)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                TextButton(history){
+                    Mark(Glyph.Chat,Lime,Modifier.size(17.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Replies")
+                }
+                if(!job.finished)TextButton({expanded=!expanded}){
+                    Text(if(expanded)"Close" else "Manage",color=Muted)
+                    Icon(if(expanded)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null,
+                        Modifier.size(19.dp),tint=Muted)
+                }
+            }
+            if(expanded && !job.finished){
+                Text("Delivery · "+job.delivery,color=Muted,fontSize=13.sp)
+                Row{
+                    for(a in if(job.paused)listOf(CronAction.Resume) else listOf(CronAction.Pause,CronAction.Run)){
+                        TextButton({change(a)},enabled=enabled){Text(a.title)}
+                    }
                 }
             }
         }

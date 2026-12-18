@@ -3,18 +3,18 @@
 <p align="center">Chat with your own <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> from Android over Wi-Fi or mobile data.</p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/HermesPocket-v0.5.16.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.16" width="328"></a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.17/HermesPocket-v0.5.17.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.17" width="328"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.16/HermesPocket-v0.5.16.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.16">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.17/HermesPocket-v0.5.17.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.17">Release notes and SHA-256</a> · <a href="docs/remote-access.md">Sign-in guide</a> · <a href="docs/phone-guide.md#connect-obsidian">Connect Obsidian</a>
 </p>
 
 <p align="center">
   <img src="docs/chat.png" alt="One chat with collapsed tool activity and linked text" width="23%">
-  <img src="docs/deck.png" alt="Mention notes and skills" width="23%">
-  <img src="docs/tree.png" alt="Expandable folder tree" width="23%">
+  <img src="docs/cron.png" alt="Next scheduled job and controls for reading replies" width="23%">
+  <img src="docs/skills.png" alt="Searchable skill library" width="23%">
   <img src="docs/graph.png" alt="Interactive Obsidian link graph in offline preview" width="23%">
 </p>
 

@@ -12,7 +12,8 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,10 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,18 +36,19 @@ private val Amber=Color(0xFFFFBD94)
 @Composable internal fun PocketHeader(s:Screen,vm:Pocket,mood:Mood=s.mood){
     var expanded by remember(s.tab){ mutableStateOf(false) }
     val keyboard=LocalSoftwareKeyboardController.current
-    val destinations=remember { listOf(Tab.Chat to Icons.Default.Home,
-        Tab.Skills to Icons.AutoMirrored.Filled.List,Tab.Cron to Icons.Default.DateRange,Tab.Setup to Icons.Default.Settings) }
+    val destinations=remember { listOf(Tab.Chat to Glyph.Chat, Tab.Skills to Glyph.Library,
+        Tab.Cron to Glyph.Clock,Tab.Setup to Glyph.Sliders) }
     fun label(tab:Tab)=if(tab==Tab.Skills)"Library" else tab.name
     BackHandler(expanded){expanded=false}
     Row(Modifier.fillMaxWidth().padding(top=9.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
-        Box(Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape)
+        Box(Modifier.size(54.dp).clip(CircleShape).background(Lime.copy(.055f))
+            .border(1.dp,Lime.copy(.17f),CircleShape).padding(3.dp)
             .clickable(onClickLabel="Open Obsidian vault"){keyboard?.hide();vm.navigate(Tab.Vault)}){
             Sprig(mood,Modifier.fillMaxSize())
         }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)){
-            Text("Hermes",fontSize=21.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.SemiBold)
+            Text("Hermes",fontSize=23.sp,lineHeight=26.sp,letterSpacing=(-.8).sp,fontWeight=FontWeight.Bold)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.size(6.dp).background(if(s.preview)Amber else if(s.ready)Lime else Muted,
                     androidx.compose.foundation.shape.CircleShape))
@@ -50,32 +56,42 @@ private val Amber=Color(0xFFFFBD94)
                 Text(s.status,color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
         }
-        if(s.tab==Tab.Chat)TextButton({vm.fresh()},enabled=s.ready && !s.busy){Text("Fresh context")}
+        if(s.tab==Tab.Chat)TextButton({vm.fresh()},enabled=s.ready && !s.busy,
+            colors=ButtonDefaults.textButtonColors(containerColor=Card,contentColor=Mint),
+            contentPadding=PaddingValues(horizontal=13.dp,vertical=8.dp)){
+            Mark(Glyph.Pen,LocalContentColor.current,Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Fresh context",fontSize=13.sp)
+        }
     }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .semantics { stateDescription=if(expanded)"Expanded" else "Collapsed" }
         .clickable(onClickLabel=if(expanded)"Collapse navigation" else "Expand navigation"){
             keyboard?.hide()
             expanded=!expanded
-        }.heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
-        HorizontalDivider(Modifier.weight(1f),color=Line)
-        Text(if(expanded)"Navigate" else label(s.tab),Modifier.padding(start=16.dp,end=4.dp),
-            fontSize=13.sp,color=if(expanded)Muted else Lime,fontWeight=FontWeight.Medium)
-        Icon(if(expanded)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            null,Modifier.size(18.dp),tint=Muted)
-        Spacer(Modifier.width(14.dp))
-        HorizontalDivider(Modifier.weight(1f),color=Line)
+        }.heightIn(min=46.dp),verticalAlignment=Alignment.CenterVertically){
+        Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent,Line))))
+        Row(Modifier.padding(horizontal=9.dp).background(Raised,CircleShape).padding(horizontal=13.dp,vertical=5.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Mark(destinations.first{it.first==s.tab}.second,Lime,Modifier.size(15.dp))
+            Text(if(expanded)"Navigate" else label(s.tab),color=Color(0xFFEDF6E9),
+                fontSize=13.sp,lineHeight=17.sp,fontWeight=FontWeight.Medium)
+            Icon(if(expanded)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null,Modifier.size(16.dp),tint=Muted)
+        }
+        Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(Line,Color.Transparent))))
     }
     androidx.compose.animation.AnimatedVisibility(visible=expanded){
-        Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        Row(Modifier.fillMaxWidth().padding(bottom=8.dp).background(Card,Tile).padding(5.dp)){
             destinations.forEach { (tab,icon) ->
-                val selected=s.tab==tab
-                val tint=if(selected)Lime else Muted
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                    .background(if(selected)Lime.copy(.09f) else Card)
-                    .clickable{expanded=false;if(!selected)vm.navigate(tab)}.padding(vertical=8.dp),
-                    horizontalAlignment=Alignment.CenterHorizontally){
-                    Icon(icon,null,Modifier.size(21.dp),tint=tint)
-                    Text(label(tab),color=tint,fontSize=13.sp,fontWeight=FontWeight.Medium)
+                val active=s.tab==tab
+                val tint=if(active)Ink else Muted
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(17.dp))
+                    .background(if(active)Lime else Color.Transparent)
+                    .selectable(active,role=Role.Tab){expanded=false;if(!active)vm.navigate(tab)}
+                    .padding(vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                    verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Mark(icon,tint)
+                    Text(label(tab),color=tint,fontSize=13.sp,lineHeight=17.sp,fontWeight=FontWeight.SemiBold)
                 }
             }
         }
@@ -134,14 +150,27 @@ private val Amber=Color(0xFFFFBD94)
 }
 
 @Composable private fun Entry(name:String,detail:String="",tag:String="",click:()->Unit){
-    Row(Modifier.fillMaxWidth().clickable(onClick=click).padding(vertical=15.dp),verticalAlignment=Alignment.CenterVertically){
+    val (symbol,tone)=when(name.lowercase()){
+        "model" -> Glyph.Spark to Lime
+        "default for new chats" -> Glyph.Chat to Mint
+        "connected apps" -> Glyph.Plug to Peach
+        "skills" -> Glyph.Library to Lilac
+        "obsidian" -> Glyph.Gem to Lilac
+        "web-search" -> Glyph.Globe to Mint
+        else -> Glyph.Layers to listOf(Mint,Peach,Lime,Lilac)[name.hashCode().ushr(1)%4]
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom=9.dp).spotlight(tone,RoundedCornerShape(17.dp))
+        .clickable(onClick=click).padding(horizontal=13.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
+        IconTile(symbol,tone)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)){
             Text(name,fontWeight=FontWeight.Medium,maxLines=2,overflow=TextOverflow.Ellipsis)
             if(detail.isNotBlank()) Text(detail,color=Muted,fontSize=13.sp,lineHeight=19.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
         }
-        if(tag.isNotEmpty()) Text(tag,Modifier.padding(start=8.dp),color=Lime,fontSize=12.sp)
+        Spacer(Modifier.width(8.dp))
+        if(tag.isNotEmpty()) Badge(tag,if(tag=="Off")Muted else tone)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint=Muted,modifier=Modifier.size(20.dp))
     }
-    HorizontalDivider(color=Line)
 }
 
 @Composable private fun Search(value:String,hint:String,change:(String)->Unit){
@@ -205,7 +234,7 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
     Column(Modifier.widthIn(max=720.dp).fillMaxSize().padding(horizontal=20.dp)){
         if(n==null){
             Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-                IconButton({vm.navigate(Tab.Chat)}){ Icon(Icons.Default.KeyboardArrowLeft,"Back to chat") }
+                IconButton({vm.navigate(Tab.Chat)}){ Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"Back to chat") }
                 Column(Modifier.weight(1f)){
                     Text("Vault",fontSize=24.sp,fontWeight=FontWeight.SemiBold)
                     Text(v.name.ifBlank {if(s.ready)"Obsidian" else "Offline"},color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -260,24 +289,27 @@ private const val GUIDE="https://github.com/hzng/hermes-pocket/blob/main/docs/ph
         vm.alerts(it)
     }
     Column(Modifier.widthIn(max=680.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)){
-        Heading("Setup",if(s.preview)"Offline preview" else s.host,if(s.preview)"" else "Reconnect"){vm.check()}
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Card).padding(18.dp)){
-            Text(s.status,color=if(s.ready)Lime else Amber,fontWeight=FontWeight.SemiBold)
-            if(!s.preview){
-                Text("Hermes ${s.version.ifBlank{"—"}} · ${s.route.name}",Modifier.padding(top=6.dp))
+        Heading("Setup",if(s.preview)"Explore your workspace" else s.host,if(s.preview)"" else "Reconnect"){vm.check()}
+        Column(Modifier.fillMaxWidth().padding(bottom=16.dp).spotlight(Mint,strong=true)){
+            Column(Modifier.fillMaxWidth().horizon().padding(start=17.dp,end=100.dp,top=18.dp,bottom=18.dp)){
+                Text(s.status,color=if(s.ready)Lime else Peach,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                Text(if(s.preview)"Sample data stays in memory." else "Hermes ${s.version.ifBlank{"—"}} · ${s.route.name}",
+                    color=Color(0xFFE1EDE6),fontSize=14.sp,lineHeight=20.sp)
+            }
+            if(!s.preview)Column(Modifier.padding(horizontal=16.dp,vertical=12.dp)){
                 val profile=if(s.profile.endsWith("/.hermes")) "Default" else s.profile.substringAfterLast('/')
                 Text("Profile · ${profile.ifBlank{"—"}}",color=Muted)
                 Text("${s.commands} commands · ${s.capabilities.size} capabilities",color=Muted,fontSize=13.sp)
                 if(s.error.isNotBlank()) Text(s.error,color=Amber)
                 if(s.setup.isNotBlank()) Text(s.setup,Modifier.padding(top=8.dp))
                 TextButton({vm.readiness()},enabled=s.ready){Text("Check provider and runtime")}
-            }else Text("Sample data stays in memory.",color=Muted)
+            }
         }
         Entry("Model",s.model.ifBlank{"Choose an available provider"},"Choose"){vm.models()}
         if(!s.preview) Entry("Default for new chats","Save a provider and model on the Pi","Review"){vm.models(true)}
         Entry("Connected apps","Review connected services on your account"){vm.connectors()}
         Entry("Skills","Browse or enable skills for this profile"){vm.navigate(Tab.Skills)}
-        Entry("Obsidian","Choose the vault on your Pi, then view and edit notes"){vm.navigate(Tab.Vault)}
+        Entry("Obsidian","Browse and edit your vault"){vm.navigate(Tab.Vault)}
         if(!s.preview){
             Row(Modifier.fillMaxWidth().padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){

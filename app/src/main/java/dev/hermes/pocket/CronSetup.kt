@@ -38,9 +38,16 @@ import androidx.compose.ui.window.DialogProperties
                             Text("Starter jobs",color=Lime,fontSize=16.sp)
                             Text("Scheduled in $zone. Tap a job to review or change its instructions. These checks need access to the corresponding service on your Pi.",color=Muted,fontSize=14.sp)
                             for(spec in starters){
-                                Column(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(16.dp)).clickable{selected=spec}.padding(16.dp)){
-                                    Text(spec.name,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-                                    Text(scheduleLabel(spec.schedule),color=Lime)
+                                val (mark,tone)=jobMark(spec.name)
+                                Column(Modifier.fillMaxWidth().spotlight(tone).clickable{selected=spec}.padding(16.dp)){
+                                    Row(Modifier.padding(bottom=10.dp),verticalAlignment=Alignment.CenterVertically,
+                                        horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                        IconTile(mark,tone)
+                                        Column{
+                                            Text(spec.name,fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                                            Text(scheduleLabel(spec.schedule),color=tone,fontSize=14.sp)
+                                        }
+                                    }
                                     Text(spec.prompt.substringBefore(" Use only"),fontSize=14.sp,color=Muted)
                                     Text(if(exists(spec.name))"Already added" else "Review & customize  ›",Modifier.padding(top=8.dp),color=Lime)
                                 }

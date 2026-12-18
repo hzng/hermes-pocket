@@ -16,7 +16,16 @@ The navigation lists 237 entries. The source adds EvilEye and FlyingButton. This
 - **AnimatedList** — Command palette entrance and tap selection.
 - **ShinyText** — Light sweep over active task label.
 
-Only sign-in carries a decorative background. Floating Lines uses three families of sine waves with distinct spacing, phases and depth. Sampling them as paths suits a small portrait area. Soft Aurora and Topography do more noise and lighting work per pixel. Star Border works without hover, unlike pointer-driven specular highlights. Prompt Bar directly represents an interruptible turn. Fold Send would suggest successful delivery before the owner acknowledged a request. Thought Line shows actual tool labels and elapsed time, never hidden reasoning. Source Stack uses local initials and host names so rendering a message makes no third-party requests. The reveal runs on the response container once. Reanimating each incoming token would slow reading and interfere with selection. Text stays accessible when motion is disabled.
+Only sign-in carries an animated decorative background. Floating Lines uses three families of sine waves with distinct spacing, phases and depth. Sampling them as paths suits a small portrait area. Soft Aurora and Topography do more noise and lighting work per pixel. Star Border works without hover, unlike pointer-driven specular highlights. Prompt Bar directly represents an interruptible turn. Fold Send would suggest successful delivery before the owner acknowledged a request. Thought Line shows actual tool labels and elapsed time, never hidden reasoning. Source Stack uses local initials and host names so rendering a message makes no third-party requests. The reveal runs on the response container once. Reanimating each incoming token would slow reading and interfere with selection. Text stays accessible when motion is disabled.
+
+## Mobile controls in v0.5.17
+
+Pocket draws these controls locally with Jetpack Compose. The [React Bits components](https://reactbits.dev/get-started/index) informed the layout and interaction design.
+
+- **Pill Nav** keeps destinations under the header. A tap expands the current destination into four labeled shortcuts.
+- **Rubber Segment** inspired the sliding selection in Sign-in, Library and Cron. A single spring moves the highlight. With motion disabled, the highlight switches instantly.
+- **Spotlight Card** inspired the fixed corner light on cards. The next scheduled job gets a cached landscape with its time on the left. Neither effect needs a continuous animation.
+- **Prompt Bar** separates the message from the controls. On narrow screens and at larger font sizes, the model and effort controls move to a separate row.
 
 ## Coverage
 

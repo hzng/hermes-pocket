@@ -40,11 +40,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.SimpleDateFormat
 import java.util.*
 
-internal val Page=Color(0xFF101211)
-internal val Card=Color(0xFF1D201F)
-internal val Line=Color(0xFF303431)
+internal val Page=Color(0xFF0D1011)
+internal val Card=Color(0xFF1B2021)
+internal val Line=Color(0xFF303739)
 private val TextMain=Color(0xFFF5F6F2)
-internal val Muted=Color(0xFFA3AAA5)
+internal val Muted=Color(0xFFACB7B5)
 private val Warning=Color(0xFFFFB49C)
 private val Scheme=darkColorScheme(primary=Lime,onPrimary=Ink,surface=Page,background=Page,
     onSurface=TextMain,onBackground=TextMain,surfaceVariant=Card,onSurfaceVariant=Muted,outline=Line)
@@ -138,17 +138,9 @@ class MainActivity:ComponentActivity() {
             Spacer(Modifier.height(10.dp))
             Text("Your Hermes, on Wi-Fi or mobile data.",fontSize=16.sp,lineHeight=23.sp,color=Muted,textAlign=TextAlign.Center)
             Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth().background(Card,RoundedCornerShape(16.dp)).padding(4.dp)){
-                for(option in listOf(Route.Private,Route.Internet)){
-                    val selected=route==option
-                    Box(Modifier.weight(1f).heightIn(min=46.dp).clip(RoundedCornerShape(13.dp))
-                        .background(if(selected) Line else Color.Transparent)
-                        .semantics { this.selected=selected }
-                        .clickable(enabled=!s.login){route=option;vm.clearError()},contentAlignment=Alignment.Center){
-                        Text(if(option==Route.Internet)"Internet" else "Private · Tailscale",color=if(selected)Lime else Muted,
-                            fontSize=15.sp,fontWeight=FontWeight.SemiBold)
-                    }
-                }
+            PocketSwitch(listOf("Private · Tailscale","Internet"),if(route==Route.Private)0 else 1,enabled=!s.login){
+                route=if(it==0)Route.Private else Route.Internet
+                vm.clearError()
             }
             Spacer(Modifier.height(16.dp))
             Text(if(route==Route.Internet)"Tunnel address" else "Private Hermes address",fontSize=14.sp,fontWeight=FontWeight.Medium,modifier=Modifier.fillMaxWidth())
@@ -293,12 +285,12 @@ class MainActivity:ComponentActivity() {
             composer.requestFocus()
         }
         if(!deck && s.options.isNotEmpty() && s.attachmentCount==0 && !s.preparingAttachments) Suggestions(s.options) { item ->
-            if(item.value in listOf("/model","/new","/skills","/connectors","/vault","/setup","/compress") && !s.busy){
+            if(item.value in listOf("/model","/new","/skills","/connectors","/cron","/vault","/setup","/compress") && !s.busy){
                 vm.send(item.value); draft=""; keyboard?.hide()
             } else draft=item.value+" "
         }
-        Column(Modifier.padding(vertical=10.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Card)
-            .border(1.dp,Line,RoundedCornerShape(26.dp)).padding(10.dp)){
+        Column(Modifier.padding(vertical=10.dp).fillMaxWidth().spotlight(
+            if(s.busy)Mint else Lime,RoundedCornerShape(26.dp),draft.isNotBlank()).padding(10.dp)){
             if(s.attachmentCount>0 || s.preparingAttachments) AttachmentDraft(s,vm)
             if(references.isNotEmpty()) MentionChips(references){ref ->
                 references=references-ref
@@ -307,14 +299,20 @@ class MainActivity:ComponentActivity() {
                 if(s.ready && references.size<5 && text==draft+"@" && !draft.startsWith('/') &&
                     (draft.isEmpty() || draft.last().isWhitespace())) openMentions()
                 else draft=text
-            },Modifier.fillMaxWidth().focusRequester(composer).padding(horizontal=9.dp,vertical=9.dp),
+            },Modifier.fillMaxWidth().focusRequester(composer).padding(horizontal=9.dp,vertical=12.dp),
                 cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=17.sp,lineHeight=23.sp),
                 readOnly=s.uploading,maxLines=5,decorationBox={field-> Box {
                     if(draft.isEmpty()) Text(if(s.attachmentCount==0)"Message Hermes" else "Ask about the attachments…",color=Muted,fontSize=17.sp)
                     field()
                 } })
+            HorizontalDivider(Modifier.padding(start=7.dp,end=7.dp,bottom=5.dp),color=Color.White.copy(.075f))
+            val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.preparingAttachments
+            val widthPx=LocalWindowInfo.current.containerSize.width
+            val splitTools=with(LocalDensity.current){ widthPx<385.dp.roundToPx() || fontScale>1.12f }
+            if(splitTools) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                ModelControls(s,vm,idle)
+            }
             Row(verticalAlignment=Alignment.CenterVertically){
-                val idle=s.ready && !s.busy && !s.uploading && !s.changingEffort && !s.preparingAttachments
                 AttachmentPicker(vm,MAX_ATTACHMENTS-s.attachmentCount,!s.uploading && !s.preparingAttachments && !draft.trimStart().startsWith("/"))
                 IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=s.attachmentCount==0 && (draft.isEmpty() || draft.startsWith("/")),modifier=Modifier.width(38.dp).semantics { contentDescription="Slash commands" }){
                     Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
@@ -323,13 +321,7 @@ class MainActivity:ComponentActivity() {
                     modifier=Modifier.width(38.dp).semantics {contentDescription="Mention notes or skills"}){
                     Text("@",fontSize=21.sp,color=if(deck)Lime else Muted)
                 }
-                Box(Modifier.weight(1f)) {
-                    TextButton({vm.models()},enabled=idle,contentPadding=PaddingValues(horizontal=3.dp)){
-                        Text(s.model.substringAfterLast("/").ifBlank { "Model" },Modifier.weight(1f,fill=false),color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
-                    }
-                }
-                EffortButton(s.effort,s.changingEffort,idle){ vm.reasoning() }
+                if(splitTools) Spacer(Modifier.weight(1f)) else ModelControls(s,vm,idle)
                 val stop=s.busy && last?.review==false
                 val enabled=if(stop) s.ready && last!!.admission.isNotEmpty() else idle && (draft.isNotBlank() || s.attachmentCount>0)
                 SubmitButton(stop,enabled) {
@@ -352,6 +344,16 @@ class MainActivity:ComponentActivity() {
     }
 }
 
+@Composable private fun RowScope.ModelControls(s:Screen,vm:Pocket,idle:Boolean){
+    Box(Modifier.weight(1f)) {
+        TextButton({vm.models()},enabled=idle,contentPadding=PaddingValues(horizontal=3.dp)){
+            Text(s.model.substringAfterLast("/").ifBlank { "Model" },Modifier.weight(1f,fill=false),color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
+        }
+    }
+    EffortButton(s.effort,s.changingEffort,idle){ vm.reasoning() }
+}
+
 @Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,
     canReview:Boolean,review:(Boolean)->Unit,formats:Map<String,Format>,photos:List<android.graphics.Bitmap>?,optimize:(String?)->Unit){
     var selected by remember(t.id){mutableStateOf<Rendered?>(null)}
@@ -366,8 +368,10 @@ class MainActivity:ComponentActivity() {
                 Modifier.align(Alignment.CenterHorizontally).padding(bottom=24.dp),color=Muted,fontSize=12.sp)
         }
         if(t.question.isNotEmpty())Surface(Modifier.align(Alignment.End).padding(start=38.dp),
-            shape=RoundedCornerShape(23.dp,23.dp,5.dp,23.dp),color=Color(0xFF283229)){
-            Column(Modifier.combinedClickable(onClick={},onLongClick={selected=Rendered(t.question)}).padding(horizontal=17.dp,vertical=13.dp)){
+            shape=RoundedCornerShape(23.dp,23.dp,6.dp,23.dp),color=Color.Transparent){
+            Column(Modifier.background(Brush.linearGradient(listOf(Color(0xFF233B36),Color(0xFF304431))))
+                .border(1.dp,Lime.copy(.12f),RoundedCornerShape(23.dp,23.dp,6.dp,23.dp))
+                .combinedClickable(onClick={},onLongClick={selected=Rendered(t.question)}).padding(horizontal=17.dp,vertical=13.dp)){
                 if(t.photoCount>0)Row(Modifier.padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     if(photos.isNullOrEmpty())Text(if(t.photoCount==1)"1 image" else "${t.photoCount} images",color=Lime,fontSize=13.sp)
                     else photos.forEach { Image(it.asImageBitmap(),"Attached image",Modifier.size(54.dp).clip(RoundedCornerShape(10.dp))) }

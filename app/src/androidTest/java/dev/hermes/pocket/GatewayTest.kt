@@ -535,7 +535,8 @@ class GatewayTest {
             if(login!=null) {
                 first.pair("https://pi.test:${server.port}",Route.Private)
                 val url=withTimeout(10000){browser.await()}
-                first.foreground(false)
+                // Finish the simulated background transition before sending the browser callback.
+                first.foreground(false).join()
                 val local=url.queryParameter("redirect_uri")!!.toHttpUrl()
                 val state=url.queryParameter("state")
                 Socket(local.host,local.port).use { socket ->

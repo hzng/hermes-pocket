@@ -49,7 +49,7 @@ internal fun ThoughtLine(t:Turn,activity:String,ready:Boolean) {
                 Spacer(Modifier.width(9.dp))
                 Elapsed(t.at)
             }else{
-                Icon(if(t.phase==Phase.Done)Icons.Default.Check else Icons.Default.Info,null,Modifier.size(16.dp),tint=Muted)
+                Mark(Glyph.Spark,Mint,Modifier.size(18.dp))
                 Spacer(Modifier.width(7.dp))
                 Text(if(t.tools.size==1)"1 tool call" else "${t.tools.size} tool calls",fontSize=14.sp,color=Muted)
             }
@@ -157,9 +157,10 @@ fun blocks(text:String):List<Block> {
                     when(block.kind){
                         "code" -> CodeBlock(block)
                         "title" -> Text(part!!.body,fontSize=21.sp,lineHeight=27.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.45).sp)
-                        "quote" -> Row(Modifier.height(IntrinsicSize.Min)){
-                            Box(Modifier.width(3.dp).fillMaxHeight().background(Lime.copy(.6f),CircleShape))
-                            Text(part!!.body,Modifier.padding(start=13.dp),color=Muted,fontSize=16.sp,lineHeight=24.sp)
+                        "quote" -> Row(Modifier.fillMaxWidth().background(Mint.copy(.055f),RoundedCornerShape(14.dp))
+                            .padding(13.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Icon(Icons.Default.Info,null,Modifier.padding(top=3.dp).size(17.dp),tint=Mint)
+                            Text(part!!.body,color=Color(0xFFC6D5D1),fontSize=15.sp,lineHeight=23.sp)
                         }
                         "item" -> Row {
                             Text(block.marker,Modifier.widthIn(min=22.dp),color=Lime,fontWeight=FontWeight.Medium,fontSize=17.sp,lineHeight=25.sp)
