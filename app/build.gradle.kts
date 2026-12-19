@@ -11,8 +11,12 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 29
-        versionName = "0.5.20"
+        versionCode = 30
+        versionName = "0.5.21"
+        val mapsKey = providers.gradleProperty("POCKET_MAPS_KEY")
+            .orElse(providers.environmentVariable("POCKET_MAPS_KEY")).orNull.orEmpty().trim()
+        manifestPlaceholders["pocketMapsKey"] = mapsKey
+        buildConfigField("boolean", "GOOGLE_MAPS", mapsKey.isNotEmpty().toString())
     }
     buildTypes {
         // Existing preview users need the same signing identity for in-place updates.
@@ -23,7 +27,7 @@ android {
             matchingFallbacks += "release"
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -31,6 +35,7 @@ android {
 }
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

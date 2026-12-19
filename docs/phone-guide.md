@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.20 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/HermesPocket-v0.5.20.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.21 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.21/HermesPocket-v0.5.21.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -124,6 +124,22 @@ Try asking “Compare single, day and weekly transit passes in a table with pric
 
 Pocket asks Hermes to end the Markdown reply with a matching table. Its headings label the numbered fields in that answer. If the headings are missing or the table dimensions differ, Pocket uses the saved field labels. The format supports 1–12 columns and up to 40 rows. **Show original** opens the Markdown. Pocket displays Markdown directly for incomplete or invalid data.
 
+### Explore places
+
+<img src="places.png" width="280" alt="Three pins in Kyoto with the Kiyomizu-dera details selected in chat">
+
+*Android preview with map data [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).*
+
+After updating, open **Library → Formats → Implemented → places.explore.v1 → Needs approval**. Review the sample and tap **Apply format** with the feedback box empty. Your existing draft stays pending until you approve it. To try a sample, open the offline preview, hold a chat reply, choose **Optimize Agent**, type `places` and tap **Create preview**.
+
+Tap **Show map** to load the map. Select a numbered pin or swipe the list of names and tap a place. The same card shows the area, category, why it fits, what to do, cost and links when supplied. **Zoom to pin** and **Show all** change the OpenStreetMap view. Tap **Directions** or **Website** to open destination links. **Show original** reveals the Markdown reply.
+
+The format needs only a name. For accurate pins, ask for a verified decimal latitude and longitude in `where` (for example `35.0050, 135.7648`) or a street address and city. After you tap **Show map**, Pocket asks Android’s geocoder about names or addresses without coordinates. Lookups are approximate. Ambiguous or unavailable results stay in the list without a pin. If two places overlap, select either from the list. Your current location is never required.
+
+The GitHub APK uses [OpenStreetMap](https://www.openstreetmap.org/copyright). Loading tiles discloses the viewed area to the tile provider. A separate 32 MiB cache stores recently loaded map tiles. Android’s geocoder may send place queries to its provider. Pocket does not forward your Hermes credentials, other chat messages or notes to these services.
+
+**Google Maps builds.** To use the native Google map, follow [Google’s Android setup](https://developers.google.com/maps/documentation/android-sdk/config). Enable Maps SDK for Android and restrict the key to that API and the Android package `dev.hermes.pocket` with the signing certificate’s SHA-1. Provide `POCKET_MAPS_KEY` in your build environment or user-level Gradle properties, then build `:app:assemblePreview`. Never commit the key. Android keys are extractable from the APK, so restrictions matter. A differently signed build cannot upgrade the GitHub APK in place. Devices without Google Play services use the open map.
+
 ### Manage formats
 
 **Library → Formats** groups cards by the full format ID, such as `travel.transit.timeline.v1`. Each draft also has its own short code at the top of the card and in the editor. You can distinguish several drafts for the same format even when their titles match.
@@ -160,8 +176,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/pocketnotes-v0.5.20.pyz
-echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.20.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.20.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.21/pocketnotes-v0.5.21.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.21.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.21.pyz
 ```
 
 3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.

@@ -179,6 +179,9 @@ class FormatStudioTest {
     @Test fun flightDraftSurvivesUpgradeAndAwaitsApproval() =
         verifyUpgrade(Flights.example().copy(missing=listOf(Flights.capability)),"v0.5.5")
 
+    @Test fun placesDraftSurvivesUpgradeAndAwaitsApproval() =
+        verifyUpgrade(Places.example().copy(missing=listOf(Places.capability)),"v0.5.20")
+
     @Test fun generalTableDraftSurvivesUpgradeAndAwaitsApproval() =
         verifyUpgrade(GeneralTable.example().copy(missing=GeneralTable.capabilities),"v0.5.7")
 

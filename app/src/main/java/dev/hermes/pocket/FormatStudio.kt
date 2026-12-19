@@ -180,6 +180,7 @@ internal class FormatStudio(
         if(current.pending!=null)return@action
         if(shelf.demo){
             val sample=current.layout ?: when {
+                message.contains("places",true) || message.contains("map",true) -> Places.example()
                 message.contains("flight",true) -> Flights.example()
                 message.contains("timeline",true) -> Transit.example()
                 message.contains("table",true) -> GeneralTable.example()
@@ -188,7 +189,7 @@ internal class FormatStudio(
             val fresh=if(current.separate && current.layout==null && sample.id in shelf.formats)
                 sample.copy(id="preview.copy${newId().take(8)}.v1",title=sample.title+" copy")
                 else sample
-            val next=if(message.contains("interactive map",true))fresh.copy(missing=listOf("Interactive map of all destinations"))
+            val next=if(fresh.id!=Places.id && message.contains("interactive map",true))fresh.copy(missing=listOf("Interactive map of all destinations"))
                 else fresh.copy(rule=if(current.layout==null)fresh.rule else message.take(600))
             save(shelf.updated(current.copy(layout=next,revision=newId(),feedback=current.feedback+message)))
         }else{

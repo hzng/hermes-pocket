@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/HermesPocket-v0.5.20.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.20" width="302"></a><br>
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/HermesPocket-v0.5.20.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.20">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.21/HermesPocket-v0.5.21.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.21" width="302"></a><br>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.21/HermesPocket-v0.5.21.apk">Download APK</a></strong> · Android 8+ · 8.1 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.21">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">
@@ -55,6 +55,7 @@ Pocket’s **[optional host plugin](#optional-pi-setup)** enables live Obsidian 
 
 | Built-in layout | Format ID | What you see |
 | --- | --- | --- |
+| [Explore places](docs/phone-guide.md#explore-places) | `places.explore.v1` | Tap a pin or a place name for details. The public build uses OpenStreetMap. Google Maps requires a configured build. |
 | [Transit timeline](docs/phone-guide.md#transit-timeline) | `travel.transit.timeline.v1` | Tickets in travel order, with notes, alternatives and timetable links under each leg. |
 | [Flight comparison](docs/phone-guide.md#flight-comparison) | `travel.flights.table.v1` | Flight numbers stay visible as you swipe across departure and arrival details. |
 | [General table](docs/phone-guide.md#general-tables) | `general.table.v1` | A pinned item column and up to 11 additional columns. Empty columns stay hidden. |
@@ -77,7 +78,7 @@ A format ID identifies the layout. The short code above a draft identifies a par
 
 ## Sign in from Android
 
-Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.20.
+Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.21.
 
 1. **Pi or computer** · Follow the [first-time Tailscale guide](docs/remote-access.md#a-private-access-with-tailscale). If Serve is already running, use `tailscale serve status` to find your HTTPS address ending in `.ts.net`.
 2. **Android** · Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.

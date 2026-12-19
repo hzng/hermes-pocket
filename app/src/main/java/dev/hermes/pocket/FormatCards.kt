@@ -48,6 +48,10 @@ import androidx.compose.ui.unit.sp
 // A static spotlight in the corner replaces a continuously animated shader.
 // Only the current page of cards is composed, including in preview.
 @Composable internal fun FormatCards(layout:Format,rows:List<Values>){
+    if (Places.matches(layout)) {
+        ExplorePlaces(rows)
+        return
+    }
     if (Flights.matches(layout) || GeneralTable.matches(layout)) {
         ReplyTable(layout,rows)
         return
@@ -81,7 +85,7 @@ import androidx.compose.ui.unit.sp
     }
 }
 
-@Composable private fun FieldView(field:Field,value:String,number:Int){
+@Composable internal fun FieldView(field:Field,value:String,number:Int){
     when(field.kind){
         "title"->Text(value,fontSize=22.sp,lineHeight=27.sp,fontWeight=FontWeight.SemiBold)
         "badge"->Text(value,Modifier.background(Lime.copy(.1f),RoundedCornerShape(10.dp))
