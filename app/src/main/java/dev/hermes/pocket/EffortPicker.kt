@@ -3,8 +3,6 @@ package dev.hermes.pocket
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,8 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,61 +63,80 @@ private fun amplitude(level:String)=when(level) {
     }
 }
 
-// Wake Slider's bar crest, sampled on a small Canvas only while the level changes.
-@Composable private fun EffortWave(level:String,modifier:Modifier){
-    val motion=motionAllowed()
-    val energy by animateFloatAsState(amplitude(level),
-        if(motion)spring(dampingRatio=.72f,stiffness=280f) else snap(),label="Effort wave")
-    Canvas(modifier) {
-        val amount=energy.coerceIn(0f,1f)
-        val count=31
-        val spacing=size.width/count
-        for(i in 0 until count){
-            val t=(i+.5f)/count
-            val x=t*size.width
-            val peak=sin(PI.toFloat()*t).pow(1.2f)
-            val pulse=abs(cos(t*9f-amount*4f))
-            val h=size.height*(.025f+.45f*amount*peak*(.22f+.78f*pulse))
-            val color=lerp(Color(0xFF598A69),Lime,peak)
-            drawLine(color,Offset(x,center.y-h),Offset(x,center.y+h),spacing*.55f,StrokeCap.Round)
-        }
-    }
-}
-
-// Rubber Segment. A faster leading edge stretches the pill and the tail catches
-// up. Rows with no selection draw no thumb. Each option is a native radio target.
-@Composable private fun SegmentTrack(items:List<Item>,chosen:String,select:(String)->Unit){
-    val index=items.indexOfFirst { it.value==chosen }
-    val motion=motionAllowed()
-    val track=if(index<0)Modifier else {
-        val lead by animateFloatAsState(index.toFloat(),if(motion)tween(180) else snap(),label="Leading edge")
-        val tail by animateFloatAsState(index.toFloat(),if(motion)tween(255) else snap(),label="Trailing edge")
-        Modifier.drawBehind {
-            val unit=size.width/items.size
-            val left=minOf(lead,tail)*unit
-            val width=(1+abs(lead-tail))*unit
-            val x=if(layoutDirection==LayoutDirection.Ltr)left else size.width-left-width
-            val origin=Offset(x+1f,1f)
-            val dim=Size(width-2f,size.height-2f)
-            val corner=CornerRadius(24.dp.toPx())
-            drawRoundRect(Color(0xFF304329),origin,dim,corner)
-            drawRoundRect(Lime.copy(.4f),origin,dim,corner,style=Stroke(1.dp.toPx()))
-        }
-    }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Page).padding(4.dp)
-        .height(IntrinsicSize.Min).then(track)){
-        items.forEach { item ->
-            val selected=item.value==chosen
-            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min=48.dp)
-                .clip(RoundedCornerShape(24.dp)).selectable(selected,role=Role.RadioButton,
-                    onClick={select(item.value)}).padding(horizontal=4.dp,vertical=8.dp),
-                contentAlignment=Alignment.Center){
-                Text(item.title,color=if(selected)Lime else Color(0xFFCCD1CB),fontSize=14.sp,
-                    fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,
-                    textAlign=androidx.compose.ui.text.style.TextAlign.Center,lineHeight=18.sp)
+// React Bits Wake Slider. The waveform IS the track. Use Material's native
+// touch, keyboard and accessibility handling, with one detent per offered choice.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun EffortSlider(items:List<Item>,chosen:String,select:(String)->Unit){
+    val stops=remember(items){effortStops(items)}
+    if(stops.size<2){
+        stops.singleOrNull()?.let { only ->
+            OutlinedButton({select(only.value)},enabled=chosen!=only.value,modifier=Modifier.fillMaxWidth()){
+                Text(only.title)
             }
         }
+        return
     }
+    val index=stops.indexOfFirst { it.value==chosen }
+    val last=stops.lastIndex
+    val motion=motionAllowed()
+    val energy by animateFloatAsState(amplitude(chosen),
+        if(motion)tween(150) else snap(),label="Wave intensity")
+    val fraction=index.coerceAtLeast(0).toFloat()/last
+    val wake by animateFloatAsState(fraction,
+        if(motion)spring(dampingRatio=.85f,stiffness=550f) else snap(),label="Wave crest")
+    val label=stops.getOrNull(index)?.title ?: effortLabel(chosen)
+    Slider(
+        value=index.coerceAtLeast(0).toFloat(),valueRange=0f..last.toFloat(),steps=last-1,
+        onValueChange={ value ->
+            val level=stops[value.roundToInt().coerceIn(0,last)].value
+            if(level!=chosen)select(level)
+        },
+        modifier=Modifier.fillMaxWidth().semantics {
+            contentDescription="Effort level"
+            stateDescription=label
+        },
+        thumb={
+            Box(Modifier.zIndex(1f).width(22.dp).height(62.dp),contentAlignment=Alignment.Center){
+                Box(Modifier.width(16.dp).fillMaxHeight().background(Lime,CircleShape)
+                    .border(1.dp,Color.White.copy(.65f),CircleShape),contentAlignment=Alignment.Center){
+                    Box(Modifier.size(3.dp,20.dp).background(Color(0xFF355832),CircleShape))
+                }
+            }
+        },
+        track={
+            Canvas(Modifier.fillMaxWidth().height(78.dp)){
+                val count=(size.width/5.dp.toPx()).roundToInt().coerceIn(20,85)
+                val spacing=size.width/count
+                val rtl=layoutDirection==LayoutDirection.Rtl
+                val amount=energy.coerceIn(0f,1f)
+                val crest=wake.coerceIn(0f,1f)
+                val mid=center.y
+                for(i in 0 until count){
+                    val t=(i+.5f)/count
+                    val x=(if(rtl)1f-t else t)*size.width
+                    val d=abs(t-crest)
+                    val envelope=(1f-d*2.8f).coerceAtLeast(0f)
+                    val pulse=.32f+.68f*abs(cos(14*t-amount*4f))
+                    val h=(3f+amount*11f*pulse+envelope*envelope*18f+3f*abs(sin(18*t))).dp.toPx()
+                    val tint=if(t<fraction)lerp(Mint,Lime,t)
+                        else lerp(Color(0xFF4A6356),Color(0xFF88A88F),envelope)
+                    drawLine(tint,Offset(x,mid-h),Offset(x,mid+h),spacing*.55f,StrokeCap.Round)
+                }
+                for(i in 0..last){
+                    val x=size.width*(if(rtl)last-i else i)/last
+                    drawCircle(if(i==index)Lime else Muted.copy(.6f),
+                        (if(i==index)2.5f else 1.6f).dp.toPx(),Offset(x,size.height-3.dp.toPx()))
+                }
+            }
+        }
+    )
+    Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.SpaceBetween){
+        Text(stops.first().title,color=if(index==0)Lime else Muted,fontSize=13.sp,
+            modifier=Modifier.weight(1f))
+        Text(stops.last().title,color=if(index==last)Lime else Muted,fontSize=13.sp,
+            modifier=Modifier.weight(1f),textAlign=androidx.compose.ui.text.style.TextAlign.End)
+    }
+    if(index<0) TextButton({select(stops.first().value)}){Text("Use "+stops.first().title)}
 }
 
 @Composable internal fun EffortPicker(panel:Panel,model:String,current:String,preview:Boolean,
@@ -152,26 +168,15 @@ private fun amplitude(level:String)=when(level) {
         }
         val shape=RoundedCornerShape(22.dp)
         val wash=remember { Brush.linearGradient(listOf(Color(0xFF151B18),Color(0xFF23352A))) }
-        Row(Modifier.fillMaxWidth().background(wash,shape).border(1.dp,Color(0xFF36453B),shape)
-            .padding(18.dp),verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f).semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Polite}){
-                Text(option?.title ?: effortLabel(current),fontSize=27.sp,lineHeight=32.sp,
-                    fontWeight=FontWeight.SemiBold,color=Lime)
-                Spacer(Modifier.height(5.dp))
-                Text(option?.detail ?: "Current setting reported by Hermes.",fontSize=14.sp,lineHeight=19.sp,
-                    minLines=2,color=Color(0xFFD1D9D1))
-            }
-            Spacer(Modifier.width(8.dp))
-            EffortWave(chosen,Modifier.fillMaxWidth(.37f).height(80.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth()){
-            val longest=if(panel.items.any { it.title.length>7 })94.dp else 78.dp
-            val capacity=(maxWidth/(longest*LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceIn(1,4)
-            val rows=effortRows(panel.items,capacity)
-            Column(Modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                rows.forEach { group -> SegmentTrack(group,chosen){ chosen=it } }
-            }
+        Column(Modifier.fillMaxWidth().background(wash,shape).border(1.dp,Color(0xFF36453B),shape)
+            .padding(horizontal=18.dp,vertical=16.dp)){
+            Text(option?.title ?: effortLabel(current),fontSize=27.sp,lineHeight=32.sp,
+                fontWeight=FontWeight.SemiBold,color=Lime)
+            Spacer(Modifier.height(4.dp))
+            Text(option?.detail ?: "Current setting reported by Hermes.",fontSize=14.sp,lineHeight=19.sp,
+                minLines=2,color=Color(0xFFD1D9D1))
+            Spacer(Modifier.height(6.dp))
+            EffortSlider(panel.items,chosen){ chosen=it }
         }
         val hint=listOf(panel.note,"Higher effort can take longer and cost more.").filter { it.isNotBlank() }.joinToString(" ")
         Text(hint,Modifier.padding(horizontal=3.dp,vertical=12.dp),color=Muted,fontSize=13.sp,lineHeight=18.sp)

@@ -16,18 +16,9 @@ internal fun effortChoice(current:String)=current.ifBlank { "reset" }
 internal fun Panel.pendingEffort(current:String,choice:String):String? =
     choice.takeIf { title==EFFORT_PANEL && it!=effortChoice(current) && items.any { item -> item.value==it } }
 
-internal fun effortRows(items:List<Item>,capacity:Int):List<List<Item>> {
-    if(items.isEmpty()) return emptyList()
-    val ordered=items.sortedBy { it.value!="reset" }
-    val count=(items.size+capacity-1)/capacity
-    // Balance the last two tracks so there isn't a lone segment on a wide row.
-    return List(count) { i ->
-        val size=items.size/count
-        val extra=items.size%count
-        val start=i*size+minOf(i,extra)
-        ordered.subList(start,start+size+if(i<extra)1 else 0)
-    }
-}
+// Default clears the override. Keep every real level in the provider's order.
+internal fun effortStops(items:List<Item>)=items.sortedBy { it.value!="reset" }
+
 internal fun JSONObject.effectiveEffort()=str("reasoning_effort_wire").ifBlank { str("reasoning_effort") }
 
 // The session may name an aggregator route while its catalog uses a publisher-qualified ID.

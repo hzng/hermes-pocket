@@ -29,7 +29,9 @@ import com.google.android.gms.common.*
     val app=LocalContext.current.applicationContext
     var opened by remember(rows){mutableStateOf(false)}
     var pins by remember(rows){mutableStateOf<Map<Int,PlacePoint>?>(null)}
-    var focused by remember(rows){mutableStateOf(false)}
+    val navigation=remember(rows){PlaceNavigation()}
+    var googleRequest by remember(rows){mutableIntStateOf(0)}
+    var googleTarget by remember(rows){mutableStateOf<Int?>(null)}
     var useGoogle by remember(rows){mutableStateOf(BuildConfig.GOOGLE_MAPS &&
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(app)==ConnectionResult.SUCCESS)}
     LaunchedEffect(opened,rows) {
@@ -43,7 +45,7 @@ import com.google.android.gms.common.*
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text("Explore",Modifier.weight(1f).padding(start=4.dp),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
             Badge(if(rows.size==1)"1 place" else "${rows.size} places",Mint)
-            if(opened) TextButton({ opened=false; focused=false; pins=null }){Text("Hide map")}
+            if(opened) TextButton({ opened=false; navigation.reset(); googleTarget=null; pins=null }){Text("Hide map")}
         }
         val map=Modifier.fillMaxWidth().height(234.dp).clip(crop)
         when {
@@ -56,20 +58,29 @@ import com.google.android.gms.common.*
             points.isEmpty() -> Text("No clear matches. Try Directions below or ask for precise addresses.",
                 color=Peach,fontSize=14.sp)
             else -> {
-                if(useGoogle) GooglePlacesMap(points,rows,index,choose,map)
-                else OpenPlacesMap(points,rows,index,choose,focused,map)
+                if(useGoogle) GooglePlacesMap(points,rows,index,choose,map,googleRequest,googleTarget)
+                else OpenPlacesMap(points,rows,index,choose,navigation,map)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                     Text(if(index !in points)"No pin for this place" else
                         "${points.size} of ${rows.size} mapped",Modifier.weight(1f),fontSize=13.sp,
                         color=if(index !in points)Peach else Muted)
-                    if(useGoogle) TextButton({useGoogle=false}){Text("Use open map")}
-                    else TextButton({focused=!focused},enabled=focused || index in points){
-                        Text(if(focused)"Show all" else "Zoom to pin")
+                    if(useGoogle) {
+                        TextButton({useGoogle=false}){Text("Use open map")}
+                        TextButton({googleTarget=null;googleRequest++}){Text("Show all")}
+                    } else TextButton({
+                        if(navigation.changed) navigation.reset() else navigation.focused=true
+                    },enabled=navigation.changed || index in points){
+                        Text(if(navigation.changed)"Show all" else "Zoom to pin")
                     }
                 }
             }
         }
-        PlaceRail(rows,index,choose)
+        PlaceRail(rows,index){ i ->
+            choose(i)
+            points?.get(i)?.let { point ->
+                if(useGoogle){googleTarget=i;googleRequest++} else navigation.reveal(point)
+            }
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal=5.dp),
             verticalArrangement=Arrangement.spacedBy(7.dp)){
             Text(place.getValue("name"),fontWeight=FontWeight.SemiBold,fontSize=21.sp,lineHeight=26.sp)

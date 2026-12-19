@@ -63,18 +63,15 @@ class ComposerTest {
         assertNull(unavailable.pendingEffort("high","medium"))
     }
 
-    @Test fun segmentRowsKeepEveryChoiceInOrderAcrossFontSizes(){
-        val all=listOf("none","minimal","low","medium","high","xhigh","max","ultra")
+    @Test fun sliderKeepsDefaultThenAllModelSpecificChoicesInOrder(){
+        val all=listOf("none","minimal","low","medium","high","xhigh","max","ultra","custom")
         for(n in 1..all.size){
             val levels=all.take(n)
             val items=effortMenu(catalog(obj("reasoning_efforts" to JSONArray(levels))),"","","").items
-            for(width in 1..4){
-                val rows=effortRows(items,width)
-                assertEquals(listOf("reset")+levels,rows.flatten().map { it.value })
-                assertTrue(rows.all { it.size in 1..width })
-                assertTrue(rows.first().size-rows.last().size<=1)
-            }
+            assertEquals(listOf("reset")+levels,effortStops(items).map { it.value })
         }
+        assertEquals(listOf("reset"),effortStops(effortMenu(null,"","","max").items).map { it.value })
+        assertTrue(effortStops(emptyList()).isEmpty())
     }
 
     @Test fun sessionMutationCanClearLevelWithoutEditingProfile(){

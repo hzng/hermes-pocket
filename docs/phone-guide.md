@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.21 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.21/HermesPocket-v0.5.21.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.22 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.22/HermesPocket-v0.5.22.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -29,7 +29,9 @@ The Photos picker prepares still JPEGs up to 2,048 pixels on the longest side an
 
 Thumbnails stay in memory for up to 12 recent image messages. After a restart the chat shows an image count. The Pocket history archive stores the count and message text, without image bytes or Pi file paths. Offline preview keeps the images on the phone.
 
-Tap the **waveform** beside the model. Pick a different effort level to change **Done** to **Apply**. Tap **Apply** to use it in this chat, or **Default → Apply** to clear an override. The profile default can still be Max.
+Tap the **waveform** beside the model. Drag the handle or tap along the wave to preview a level. Each dot is one stop. The stops depend on your current model. Tap **Apply** to change the effort for this chat. Closing the sheet discards the preview. Slide to **Default** at the left and tap **Apply** to clear the override. Your profile default can still be Max.
+
+<img src="effort.png" width="280" alt="The reasoning effort waveform slider set to High in the offline preview">
 
 Pocket checks `model.options` for the active provider and model, then asks Pocket Notes 1.3 when the list is missing or empty. If both sources omit the levels for `muse-ember-1.1`, Pocket labels and offers [Meta’s published choices](https://dev.meta.ai/docs/reasoning) from the [bundled catalog](../app/src/main/assets/effort-catalog.json). Muse Ember does not support Off. A provider that explicitly disables reasoning keeps it disabled. Use **Refresh levels** to request a fresh catalog from Hermes when the fallback or missing-level notice appears.
 
@@ -132,7 +134,7 @@ Pocket asks Hermes to end the Markdown reply with a matching table. Its headings
 
 After updating, open **Library → Formats → Implemented → places.explore.v1 → Needs approval**. Review the sample and tap **Apply format** with the feedback box empty. Your existing draft stays pending until you approve it. To try a sample, open the offline preview, hold a chat reply, choose **Optimize Agent**, type `places` and tap **Create preview**.
 
-Tap **Show map** to load the map. Select a numbered pin or swipe the list of names and tap a place. The same card shows the area, category, why it fits, what to do, cost and links when supplied. **Zoom to pin** and **Show all** change the OpenStreetMap view. Tap **Directions** or **Website** to open destination links. **Show original** reveals the Markdown reply.
+Tap **Show map** to load the map. Select a numbered pin or swipe the list of names and tap a place. The same card shows the area, category, why it fits, what to do, cost and links when supplied. Pinch with two fingers to zoom and drag inside the map to pan. Drag outside it to scroll the conversation. **Show all** restores the overview. On the public OpenStreetMap build, **Zoom to pin** centers the selected place. After panning, tap a name to bring that pin back into view at the current zoom. Tap **Directions** or **Website** to open destination links. **Show original** reveals the Markdown reply.
 
 The format needs only a name. For accurate pins, ask for a verified decimal latitude and longitude in `where` (for example `35.0050, 135.7648`) or a street address and city. After you tap **Show map**, Pocket asks Android’s geocoder about names or addresses without coordinates. Lookups are approximate. Ambiguous or unavailable results stay in the list without a pin. If two places overlap, select either from the list. Your current location is never required.
 
@@ -176,8 +178,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.21/pocketnotes-v0.5.21.pyz
-echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.21.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.21.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.22/pocketnotes-v0.5.22.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.22.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.22.pyz
 ```
 
 3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.

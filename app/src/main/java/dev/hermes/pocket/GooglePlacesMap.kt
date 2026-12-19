@@ -1,5 +1,6 @@
 package dev.hermes.pocket
 
+import android.view.MotionEvent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -35,11 +36,23 @@ private fun pinIcon(number:Int,active:Boolean,density:Float):BitmapDescriptor {
 
 @Composable internal fun GooglePlacesMap(
     points:Map<Int,PlacePoint>,rows:List<Values>,selected:Int,onSelect:(Int)->Unit,
-    modifier:Modifier
+    modifier:Modifier,request:Int,target:Int?
 ){
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    val view=remember(context,lifecycle,points) { MapView(context).apply { onCreate(null) } }
+    val view=remember(context,lifecycle,points) {
+        object:MapView(context){
+            override fun dispatchTouchEvent(event:MotionEvent):Boolean {
+                val down=event.actionMasked==MotionEvent.ACTION_DOWN
+                if(down) parent?.requestDisallowInterceptTouchEvent(true)
+                val handled=super.dispatchTouchEvent(event)
+                if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL ||
+                    (down && !handled)) parent?.requestDisallowInterceptTouchEvent(false)
+                return handled
+            }
+        }.apply { onCreate(null) }
+    }
+    var readyMap by remember(view){mutableStateOf<GoogleMap?>(null)}
     val active by rememberUpdatedState(selected)
     val choose by rememberUpdatedState(onSelect)
     val density=context.resources.displayMetrics.density
@@ -63,13 +76,12 @@ private fun pinIcon(number:Int,active:Boolean,density:Float):BitmapDescriptor {
                 isMapToolbarEnabled=false
                 isRotateGesturesEnabled=false
                 isTiltGesturesEnabled=false
-                isScrollGesturesEnabled=false
+                isScrollGesturesEnabled=true
+                isZoomGesturesEnabled=true
                 isZoomControlsEnabled=true
             }
-            val bounds=LatLngBounds.builder()
             points.forEach { (i,p) ->
                 val pos=LatLng(p.lat,p.lon)
-                bounds.include(pos)
                 map.addMarker(MarkerOptions().position(pos).anchor(.5f,.5f)
                     .title(rows[i]["name"]).icon(pinIcon(i+1,i==active,density))
                     .zIndex(if(i==active) 1f else 0f))?.let { it.tag=i; markers[i]=it }
@@ -79,15 +91,7 @@ private fun pinIcon(number:Int,active:Boolean,density:Float):BitmapDescriptor {
                 if(i!=null) choose(i)
                 true
             }
-            // Supply explicit bounds once the view has a size. Never recenter on a pin tap.
-            view.doOnLayout {
-                if(live && view.width>80*density && view.height>80*density) {
-                    val box=bounds.build()
-                    map.moveCamera(if(box.northeast==box.southwest)
-                        CameraUpdateFactory.newLatLngZoom(box.center,15f)
-                    else CameraUpdateFactory.newLatLngBounds(box,view.width,view.height,(38*density).toInt()))
-                }
-            }
+            view.doOnLayout { if(live) readyMap=map }
         }
         onDispose {
             live=false
@@ -96,6 +100,21 @@ private fun pinIcon(number:Int,active:Boolean,density:Float):BitmapDescriptor {
             if(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))view.onStop()
             markers.clear()
             view.onDestroy()
+        }
+    }
+    // Only rail taps and Show all should move the camera. Pin taps keep the current view.
+    LaunchedEffect(readyMap,request){
+        val map=readyMap ?: return@LaunchedEffect
+        val point=points[target]
+        if(point!=null){
+            map.moveCamera(CameraUpdateFactory.newLatLng(LatLng(point.lat,point.lon)))
+        }else if(view.width>80*density && view.height>80*density){
+            val bounds=LatLngBounds.builder()
+            points.values.forEach { bounds.include(LatLng(it.lat,it.lon)) }
+            val box=bounds.build()
+            map.moveCamera(if(box.northeast==box.southwest)
+                CameraUpdateFactory.newLatLngZoom(box.center,15f)
+            else CameraUpdateFactory.newLatLngBounds(box,view.width,view.height,(38*density).toInt()))
         }
     }
     LaunchedEffect(selected,view) {

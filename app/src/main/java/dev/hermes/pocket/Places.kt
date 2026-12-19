@@ -59,8 +59,8 @@ internal fun overview(points:Map<Int,PlacePoint>,w:Int,h:Int,focus:Int?=null):Ma
     val xs=points.values.map { (it.lon+180)/360 }.sorted()
     val cut=xs.indices.maxBy { (if(it==0) xs.last().let { x->xs[0]+1-x } else xs[it]-xs[it-1]) }
     val projected=points.mapValues { (_,p) ->
-        val x=(p.lon+180)/360
-        Pixel(if(x<xs[cut])x+1 else x, (1-asinh(tan(Math.toRadians(p.lat)))/PI)/2)
+        val position=p.mercator()
+        if(position.x<xs[cut]) position.copy(x=position.x+1) else position
     }
     val minX=projected.values.minOf { it.x }
     val maxX=projected.values.maxOf { it.x }
