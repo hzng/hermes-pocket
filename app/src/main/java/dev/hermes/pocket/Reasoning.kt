@@ -3,6 +3,7 @@ package dev.hermes.pocket
 import org.json.JSONObject
 
 internal const val EFFORT_PANEL="Reasoning effort"
+internal const val EFFORT_LOADING="Checking this model…"
 private val levelNames=linkedMapOf(
     "none" to "Off", "minimal" to "Minimal", "low" to "Low", "medium" to "Medium",
     "high" to "High", "xhigh" to "Extra high", "max" to "Max", "ultra" to "Ultra"
@@ -29,25 +30,58 @@ internal fun effortRows(items:List<Item>,capacity:Int):List<List<Item>> {
 }
 internal fun JSONObject.effectiveEffort()=str("reasoning_effort_wire").ifBlank { str("reasoning_effort") }
 
-internal fun effortCaps(options:JSONObject?,model:String,provider:String):JSONObject? {
-    val active=model.ifBlank { options?.str("model").orEmpty() }
-    val route=provider.ifBlank { options?.str("provider").orEmpty() }
-    return options?.rows("providers").orEmpty()
-        .filter { route.isEmpty() || it.str("slug")==route }
-        .mapNotNull { p -> p.optJSONObject("capabilities")?.let {
-            val prefix=p.str("slug")+"/"
-            it.optJSONObject(active) ?: it.optJSONObject(active.removePrefix(prefix)) ?: it.optJSONObject(prefix+active)
-        } }.singleOrNull()
+// The session may name an aggregator route while its catalog uses a publisher-qualified ID.
+// Only normalize known aliases; a matching basename in a different namespace is not enough.
+private val metaRoutes=setOf("meta-ai","meta","muse","muse-spark","model-api","msl")
+private fun String.routeName()=lowercase().let { if(it in metaRoutes)"meta-ai" else it }
+
+internal fun effortRoute(options:JSONObject?,provider:String):String {
+    val selected=options?.str("provider").orEmpty()
+    return if(provider.isBlank() || (provider=="custom" && selected.startsWith("custom:"))) selected else provider
 }
 
-internal fun effortMenu(options:JSONObject?,model:String,provider:String,current:String,extra:JSONObject?=null):Panel {
-    val caps=effortCaps(options,model,provider)
-    val source=caps?.takeIf { it.optJSONArray("reasoning_efforts")!=null } ?:
-        extra?.takeIf { it.str("model")==model && it.str("provider")==provider }
-    val declared=source?.strings("reasoning_efforts").orEmpty()
-    val levels=if(caps?.optBoolean("reasoning",true)==false) emptyList()
-        else declared.distinct().filter { levelId.matches(it) && it!="reset" &&
-            (it!="none" || caps?.optBoolean("can_disable_reasoning",true)!=false) }
+private fun modelKey(model:String,provider:String):String {
+    val prefix=model.substringBefore('/',"")
+    val id=if(prefix.isNotBlank() && prefix.routeName()==provider.routeName())model.substringAfter('/') else model
+    val publisher=id.substringBefore('/')
+    return if(publisher in setOf("meta","meta-ai","meta-llama") && id.substringAfter('/').startsWith("muse-"))
+        id.substringAfter('/') else id
+}
+
+internal fun effortCaps(options:JSONObject?,model:String,provider:String):JSONObject? {
+    val active=model.ifBlank { options?.str("model").orEmpty() }
+    val route=effortRoute(options,provider)
+    return options?.rows("providers").orEmpty()
+        .filter { route.isEmpty() || it.str("slug").routeName()==route.routeName() }
+        .mapNotNull { row ->
+            val caps=row.optJSONObject("capabilities") ?: return@mapNotNull null
+            val slug=row.str("slug")
+            val key=modelKey(active,slug)
+            caps.optJSONObject(active) ?: caps.keys().asSequence().filter { modelKey(it,slug)==key }
+                .singleOrNull()?.let { caps.optJSONObject(it) }
+        }.singleOrNull()
+}
+
+private fun JSONObject.reportedLevels():List<String> =
+    strings("reasoning_efforts").ifEmpty { strings("supported_efforts") }
+        .distinct().filter { levelId.matches(it) && it!="reset" }
+
+internal fun JSONObject?.hasEffortInfo():Boolean =
+    this!=null && (!optBoolean("reasoning",true) || reportedLevels().isNotEmpty())
+
+internal fun effortMenu(options:JSONObject?,model:String,provider:String,current:String,extra:JSONObject?=null,
+                        catalog:JSONObject?=null):Panel {
+    val active=model.ifBlank { options?.str("model").orEmpty() }
+    val route=effortRoute(options,provider)
+    val caps=effortCaps(options,active,route)
+    val supplement=extra?.takeIf { it.str("model")==active && it.str("provider")==route }
+    val documented=catalog?.optJSONObject(modelKey(active,route))
+    val disabled=caps?.optBoolean("reasoning",true)==false
+    val live=caps?.reportedLevels().orEmpty().ifEmpty { supplement?.reportedLevels().orEmpty() }
+    val fallback=live.isEmpty() && documented!=null && !disabled
+    val levels=if(disabled)emptyList() else live.ifEmpty { documented?.reportedLevels().orEmpty() }
+        .filter { it!="none" || (caps?.optBoolean("can_disable_reasoning",true)!=false &&
+            (documented==null || "none" in documented.reportedLevels())) }
     val items=levels.map { level ->
         val detail=when(level){
             "none" -> "Skip extra reasoning."
@@ -64,8 +98,9 @@ internal fun effortMenu(options:JSONObject?,model:String,provider:String,current
     } + if(levels.isNotEmpty() || current.isNotEmpty())
         listOf(Item("Default","Follow your Hermes profile.","reset")) else emptyList()
     val note=when {
-        caps?.optBoolean("reasoning",true)==false -> "This model has no adjustable reasoning."
-        levels.isEmpty() -> "Hermes hasn’t reported effort levels for this model. Check Pocket Notes 1.3 on the Pi or the provider’s model settings."
+        disabled -> "Hermes reports that this model has no adjustable reasoning."
+        levels.isEmpty() -> "No levels reported for this model. Refresh levels or check the provider in Setup."
+        fallback -> "Using ${documented?.str("publisher")}’s published levels. Your provider may map them differently."
         else -> ""
     }
     return Panel(EFFORT_PANEL,items,note)

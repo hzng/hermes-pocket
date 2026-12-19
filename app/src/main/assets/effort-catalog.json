@@ -1,0 +1,7 @@
+{
+  "muse-ember-1.1": {
+    "source": "https://dev.meta.ai/docs/reasoning",
+    "publisher": "Meta",
+    "reasoning_efforts": ["minimal", "low", "medium", "high", "xhigh", "max"]
+  }
+}

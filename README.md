@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.19/HermesPocket-v0.5.19.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.19" width="302"></a><br>
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.19/HermesPocket-v0.5.19.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.19">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/HermesPocket-v0.5.20.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.20" width="302"></a><br>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/HermesPocket-v0.5.20.apk">Download APK</a></strong> · Android 8+ · 7.4 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.20">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">
@@ -70,14 +70,14 @@ A format ID identifies the layout. The short code above a draft identifies a par
 </p>
 
 - **[Chat](docs/phone-guide.md#everyday-use)** · Type `/` for commands or `@` to reference a skill or note. Expand tool activity when you want details. If the connection drops after Send, Pocket checks the original request before offering recovery.
-- **[Photos, files and effort](docs/phone-guide.md#images-and-reasoning)** · Attach up to four photos or documents together, including PDFs. Tap the waveform for the reasoning levels reported for the selected model.
+- **[Photos, files and effort](docs/phone-guide.md#images-and-reasoning)** · Attach up to four photos or documents together, including PDFs. Tap the waveform to choose reasoning effort. For Muse Ember 1.1, Pocket can also show Meta’s documented levels when Hermes omits them.
 - **[Obsidian](docs/phone-guide.md#explore-your-notes)** · Open the tree or graph and edit Markdown. If a note changed elsewhere, reload it or save a copy. Android Share opens a draft for **Ask Hermes** or **Save to Obsidian**.
 - **[Cron](docs/phone-guide.md#cron)** · Review and schedule **Morning inbox**, **Today’s calendar** or **Weekly open tasks**. Check account access first. Jobs run on your host, can use model tokens and start only after you confirm. Read results under **Cron → Replies**.
 - **[Chat alerts](docs/phone-guide.md#shortcuts)** · Enable **Setup → Reply & approval alerts**. Pocket can watch an active chat request for up to 30 minutes while connected. Android background limits can interrupt alerts. Cron results stay in the Replies panel.
 
 ## Sign in from Android
 
-Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.19.
+Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.20.
 
 1. **Pi or computer** · Follow the [first-time Tailscale guide](docs/remote-access.md#a-private-access-with-tailscale). If Serve is already running, use `tailscale serve status` to find your HTTPS address ending in `.ts.net`.
 2. **Android** · Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.

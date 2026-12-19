@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.19 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.19/HermesPocket-v0.5.19.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.20 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/HermesPocket-v0.5.20.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -29,7 +29,11 @@ The Photos picker prepares still JPEGs up to 2,048 pixels on the longest side an
 
 Thumbnails stay in memory for up to 12 recent image messages. After a restart the chat shows an image count. The Pocket history archive stores the count and message text, without image bytes or Pi file paths. Offline preview keeps the images on the phone.
 
-Tap the **waveform** beside the model. Pocket checks the active provider and model each time. It reads `model.options` and asks Pocket Notes 1.3 for model-specific levels if needed. Some providers omit this information. If no levels are known, Pocket explains why instead of inventing choices. A cold provider catalog may take a moment to load. Reopen the picker to check again. Tap **Apply** to use the selected level in this chat or **Default → Apply** to clear an override.
+Tap the **waveform** beside the model. Pick a different effort level to change **Done** to **Apply**. Tap **Apply** to use it in this chat, or **Default → Apply** to clear an override. The profile default can still be Max.
+
+Pocket checks `model.options` for the active provider and model, then asks Pocket Notes 1.3 when the list is missing or empty. If both sources omit the levels for `muse-ember-1.1`, Pocket labels and offers [Meta’s published choices](https://dev.meta.ai/docs/reasoning) from the [bundled catalog](../app/src/main/assets/effort-catalog.json). Muse Ember does not support Off. A provider that explicitly disables reasoning keeps it disabled. Use **Refresh levels** to request a fresh catalog from Hermes when the fallback or missing-level notice appears.
+
+To try this without a host, enter **Try offline preview**, tap the model name, choose **muse-ember-1.1** and tap **Max**. Select **Medium → Apply** and reopen the picker. This only changes the sample chat.
 
 Higher effort can take longer and use more tokens. Pocket uses the levels the model reports when available. Some providers limit or ignore the requested level. Changing reasoning effort leaves the model and its tool access unchanged.
 
@@ -39,7 +43,7 @@ Pocket uses the existing [Webapp image upload](https://github.com/NousResearch/h
 
 1. Wait for the current reply to finish. Tap the model beside the message box, or open **Setup → Model**, and choose the provider and model. **Default for new chats** changes a different setting.
 2. If Hermes asks for confirmation, read the warning. **Switch in this chat** confirms that selection. **Cancel** leaves the current setting alone.
-3. After the switch finishes, open **Effort** and choose a level for the new model. If the picker is empty, check that the provider reports levels and that Pocket Notes 1.3 is installed.
+3. After the switch finishes, open **Effort** and choose a level for the new model. If the picker is empty, tap **Refresh levels** and check the provider in Setup.
 
 If Hermes rejects a choice, Pocket shows a reason such as `permission_denied` or `session_busy`. For a session version conflict with fresh counters, Pocket can try the same unconfirmed choice once after Hermes explicitly refuses the first attempt. If a reply is lost, Pocket reads the active settings on reconnect without repeating the request. For a persisting refusal, check **Setup → Check provider and runtime** and share only the reason code, provider and model name when reporting the problem.
 
@@ -156,8 +160,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.19/pocketnotes-v0.5.19.pyz
-echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.19.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.19.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.20/pocketnotes-v0.5.20.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.20.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.20.pyz
 ```
 
 3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.

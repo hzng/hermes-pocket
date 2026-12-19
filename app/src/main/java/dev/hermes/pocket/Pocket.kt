@@ -855,29 +855,40 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
     private fun show(title:String,items:List<Item>,empty:String){
         if(s.panel?.title==title) s=s.copy(panel=Panel(title,items,if(items.isEmpty()) empty else ""))
     }
-    fun reasoning()=runIO {
+    private val effortCatalog by lazy {
+        app.assets.open("effort-catalog.json").bufferedReader().use { JSONObject(it.readText()) }
+    }
+
+    fun reasoning(refresh:Boolean=false)=runIO {
         if(!s.ready || s.busy || s.changingSetting || s.uploading)return@runIO
-        val loading=Panel(EFFORT_PANEL,note="Checking this model…")
+        val loading=Panel(EFFORT_PANEL,note=EFFORT_LOADING)
         s=s.copy(panel=loading)
         val model=s.model
         val provider=s.provider
         if(s.preview){
-            val sample=if(model.contains("Flash"))listOf("minimal","high") else listOf("low","medium","high","max")
+            val sample=when{
+                effortCatalog.has(model) -> emptyList()
+                model.contains("Flash") -> listOf("minimal","high")
+                else -> listOf("low","medium","high","max")
+            }
             s=s.copy(panel=effortMenu(null,model,provider,s.effort,obj("model" to model,"provider" to provider,
-                "reasoning_efforts" to org.json.JSONArray(sample))))
+                "reasoning_efforts" to org.json.JSONArray(sample)),effortCatalog))
             return@runIO
         }
-        rpc("model.options",obj("session_id" to session,"include_unconfigured" to false)){ options ->
+        val request=obj("session_id" to session,"include_unconfigured" to false)
+        if(refresh)request.put("refresh",true)
+        rpc("model.options",request){ options ->
             if(s.panel!==loading)return@rpc
-            val route=provider.ifBlank { options?.str("provider").orEmpty() }
-            val caps=effortCaps(options,model,route)
+            val route=effortRoute(options,provider)
+            val active=model.ifBlank { options?.str("model").orEmpty() }
+            val caps=effortCaps(options,active,route)
             fun display(extra:JSONObject?){
                 if(s.panel===loading && s.model==model && s.provider==provider)
-                    s=s.copy(panel=effortMenu(options,model,route,s.effort,extra))
+                    s=s.copy(panel=effortMenu(options,active,route,s.effort,extra,effortCatalog))
             }
-            if(caps?.optBoolean("reasoning",true)==false || caps?.optJSONArray("reasoning_efforts")!=null ||
+            if(caps.hasEffortInfo() || active.isBlank() || route.isBlank() ||
                 "plugin-rpc-v1" !in s.capabilities)display(null)
-            else rpc("plugin.pocketnotes.efforts",obj("session_id" to session,"provider" to route,"model" to model)){display(it)}
+            else rpc("plugin.pocketnotes.efforts",obj("session_id" to session,"provider" to route,"model" to active)){display(it)}
         }
     }
     fun chooseEffort(level:String)=runIO {
@@ -1000,7 +1011,8 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
         if(s.changingSetting)return@runIO
         val title=if(forProfile)"Default model" else "Models"
         s=s.copy(panel=Panel(title,note="Loading providers…"))
-        if(s.preview) show(title,listOf(Item("Sonnet","Example provider"),Item("Gemini Flash","Example provider")),"")
+        if(s.preview) show(title,listOf(Item("Sonnet","Example provider"),Item("Gemini Flash","Example provider"),
+            Item("muse-ember-1.1","Meta · preview","meta-ai")),"")
         else if(s.ready) rpc("model.options",obj("session_id" to session,"include_unconfigured" to false)){ r ->
             val options=r?.rows("providers").orEmpty().filter { it.optBoolean("authenticated",true) }.flatMap { provider ->
                 provider.strings("models").filterNot { it in provider.strings("unavailable_models") }.map {
@@ -1020,7 +1032,7 @@ class Pocket @JvmOverloads constructor(app:Application, private val db:Store=Sto
             return@runIO
         }
         s=s.copy(panel=null)
-        if(s.preview) { s=s.copy(model=item.title,effort=""); return@runIO }
+        if(s.preview) { s=s.copy(model=item.title,effort=if(effortCatalog.has(item.title))"max" else ""); return@runIO }
         submitPick(modelChange(session,item,pickVersion),item)
     }
     fun applyDefault()=runIO {

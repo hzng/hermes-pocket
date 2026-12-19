@@ -124,7 +124,7 @@ private fun amplitude(level:String)=when(level) {
 }
 
 @Composable internal fun EffortPicker(panel:Panel,model:String,current:String,preview:Boolean,
-                                     close:()->Unit,apply:(String)->Unit) {
+                                     close:()->Unit,refresh:()->Unit,apply:(String)->Unit) {
     var chosen by rememberSaveable(current,model,panel.items.map { it.value }){
         mutableStateOf(effortChoice(current))
     }
@@ -147,6 +147,7 @@ private fun amplitude(level:String)=when(level) {
         Spacer(Modifier.height(20.dp))
         if(panel.items.isEmpty()){
             Text(panel.note,color=Muted,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+            if(!preview && panel.note!=EFFORT_LOADING)TextButton(refresh){Text("Refresh levels")}
             return@Column
         }
         val shape=RoundedCornerShape(22.dp)
@@ -157,7 +158,7 @@ private fun amplitude(level:String)=when(level) {
                 Text(option?.title ?: effortLabel(current),fontSize=27.sp,lineHeight=32.sp,
                     fontWeight=FontWeight.SemiBold,color=Lime)
                 Spacer(Modifier.height(5.dp))
-                Text(option?.detail ?: "Current level unavailable.",fontSize=14.sp,lineHeight=19.sp,
+                Text(option?.detail ?: "Current setting reported by Hermes.",fontSize=14.sp,lineHeight=19.sp,
                     minLines=2,color=Color(0xFFD1D9D1))
             }
             Spacer(Modifier.width(8.dp))
@@ -172,9 +173,9 @@ private fun amplitude(level:String)=when(level) {
                 rows.forEach { group -> SegmentTrack(group,chosen){ chosen=it } }
             }
         }
-        val note=if(preview)"" else panel.note
-        val hint=listOf("Higher effort can take longer and cost more.",note).filter { it.isNotBlank() }.joinToString(" ")
-        Text(hint,Modifier.padding(horizontal=3.dp,vertical=16.dp),color=Muted,fontSize=13.sp,lineHeight=18.sp)
+        val hint=listOf(panel.note,"Higher effort can take longer and cost more.").filter { it.isNotBlank() }.joinToString(" ")
+        Text(hint,Modifier.padding(horizontal=3.dp,vertical=12.dp),color=Muted,fontSize=13.sp,lineHeight=18.sp)
+        if(!preview && panel.note.isNotBlank())TextButton(refresh){Text("Refresh levels")}
         Button({if(pending==null)close() else apply(pending)},
             modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){
             Text(if(pending==null)"Done" else "Apply",fontSize=16.sp,fontWeight=FontWeight.SemiBold)

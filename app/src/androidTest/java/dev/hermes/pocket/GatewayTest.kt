@@ -131,6 +131,7 @@ class GatewayTest {
         assumeTrue(Build.VERSION.SDK_INT>=29)
         scenario(false,documents=true,refusal=FILE_UPLOAD)
     }
+    @Test fun museEmberMaxWithEmptyCatalogCanChangeAndRefresh()=scenario(false,reasoning=true,muse=true)
     @Test fun reasoningChangeIsSessionScoped()=scenario(false,reasoning=true)
     @Test fun oldInvalidSendCanBeSetAsideWithoutSubmitting()=scenario(false,legacyRetry=false)
     @Test fun oldInvalidSendReusesOriginalRequestOnlyWhenAsked()=scenario(false,legacyRetry=true)
@@ -317,7 +318,7 @@ class GatewayTest {
     private fun scenario(drop:Boolean,ambiguous:Boolean=false,handoff:Boolean=false,login:Login?=null,
                          refusal:String?=null,legacyRetry:Boolean?=null,features:Boolean=false,optimizer:Boolean=false,
                          history:Boolean=false,photos:Boolean=false,reasoning:Boolean=false,
-                         documents:Boolean=false,pick:Pick?=null) = runBlocking {
+                         documents:Boolean=false,pick:Pick?=null,muse:Boolean=false) = runBlocking {
         val picker=pick?.let { PickerGateway(it) }
         val app=ApplicationProvider.getApplicationContext<Application>()
         val file="test-"+newId()+".db"
@@ -344,6 +345,8 @@ class GatewayTest {
         fun referenceText(index:Int)="@file:`${referencePath(index)}`"
         val photoCount=if(refusal==IMAGE_UPLOAD)1 else 3
         val mutations=AtomicInteger()
+        val supplement=AtomicInteger()
+        val ember="muse-ember-1.1"
         val optimized=AtomicInteger()
         val saved=mutableListOf<String>()
         val toolCount=AtomicInteger()
@@ -355,7 +358,8 @@ class GatewayTest {
         val ref=obj("session_id" to sid)
         fun receipt()=obj("ref" to ref,"admission_id" to "owner-id","status" to "started","execution_generation" to 1)
         fun snapshot()=obj("session_id" to sid,"running" to false,"pending" to JSONArray(),"replay_epoch" to "one","last_sequence" to toolCount.get(),
-            "execution_generation" to 1,"revision" to 1,"info" to obj("model" to "test-model"))
+            "execution_generation" to 1,"revision" to 1,"info" to if(muse)obj("model" to ember,"provider" to "meta-ai",
+                "reasoning_effort_wire" to "max") else obj("model" to "test-model"))
         fun tool()=obj("type" to "tool.start","seq" to 1,"session_id" to sid,"admission_id" to "owner-id",
             "replay_epoch" to "one","payload" to obj("tool_name" to "read_file"))
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher(){
@@ -463,7 +467,16 @@ class GatewayTest {
                                         obj("session_id" to sid,"revision" to 2,"execution_generation" to 2,
                                             "operation" to "reasoning","effort" to "high")
                                     }
-                                    "model.options" -> obj("providers" to JSONArray().put(obj("slug" to "demo","name" to "Demo",
+                                    "plugin.pocketnotes.efforts" -> {
+                                        if(params.str("model")==ember && params.str("provider")=="meta-ai")supplement.incrementAndGet()
+                                        obj("model" to ember,"provider" to "meta-ai","reasoning_efforts" to JSONArray())
+                                    }
+                                    "model.options" -> if(muse){
+                                        val reported=if(params.optBoolean("refresh"))listOf("low","high") else emptyList()
+                                        obj("model" to ember,"provider" to "meta-ai","providers" to JSONArray().put(
+                                            obj("slug" to "meta-ai","capabilities" to obj("meta/$ember" to obj(
+                                                "reasoning" to true,"reasoning_efforts" to JSONArray(reported))))))
+                                    }else obj("providers" to JSONArray().put(obj("slug" to "demo","name" to "Demo",
                                         "capabilities" to obj("test-model" to obj("reasoning" to true,
                                             "reasoning_efforts" to JSONArray(listOf("low","high")))),
                                         "models" to JSONArray().put("small").put("offline"),"unavailable_models" to JSONArray().put("offline"))))
@@ -713,9 +726,21 @@ class GatewayTest {
             if(reasoning){
                 first.reasoning()
                 val choices=waitFor(first){it.panel?.items?.isNotEmpty()==true}.panel!!.items
-                assertEquals(listOf("low","high","reset"),choices.map{it.value})
+                if(muse){
+                    assertEquals("max",first.ui.value.effort)
+                    assertEquals(1,supplement.get())
+                    assertEquals(listOf("minimal","low","medium","high","xhigh","max","reset"),choices.map{it.value})
+                    assertTrue(first.ui.value.panel!!.note.contains("Meta"))
+                }else assertEquals(listOf("low","high","reset"),choices.map{it.value})
                 first.chooseEffort("high")
                 waitFor(first){it.effort=="high" && !it.changingEffort}
+                if(muse){
+                    first.reasoning(refresh=true)
+                    val refreshed=waitFor(first){it.panel?.items?.isNotEmpty()==true}.panel!!
+                    assertEquals(listOf("low","high","reset"),refreshed.items.map { it.value })
+                    assertEquals("",refreshed.note)
+                    assertEquals(1,supplement.get())
+                }
                 assertEquals(1,mutations.get())
                 assertEquals(0,submitCount.get())
                 first.foreground(false)

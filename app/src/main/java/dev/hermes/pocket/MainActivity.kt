@@ -447,7 +447,7 @@ class MainActivity:ComponentActivity() {
     var filter by remember(panel.title){ mutableStateOf("") }
     ModalBottomSheet(onDismissRequest={vm.closePanel()},containerColor=Card,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         if(panel.title==EFFORT_PANEL){
-            EffortPicker(panel,s.model,s.effort,s.preview,{vm.closePanel()}){ vm.chooseEffort(it) }
+            EffortPicker(panel,s.model,s.effort,s.preview,{vm.closePanel()},{vm.reasoning(refresh=true)}){ vm.chooseEffort(it) }
             return@ModalBottomSheet
         }
         Column(Modifier.fillMaxWidth().padding(horizontal=22.dp)){
