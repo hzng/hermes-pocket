@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -288,75 +287,32 @@ class MainActivity:ComponentActivity() {
             deck=false
             composer.requestFocus()
         }
-        if(!deck && s.options.isNotEmpty() && s.attachmentCount==0 && !s.preparingAttachments) Suggestions(s.options) { item ->
+        if(!deck && draft.startsWith('/') && s.options.isNotEmpty() && s.attachmentCount==0 && !s.preparingAttachments) Suggestions(s.options) { item ->
             if(item.value in listOf("/model","/new","/skills","/connectors","/cron","/vault","/setup","/compress") && !s.busy){
                 vm.send(item.value); draft=""; keyboard?.hide()
             } else draft=item.value+" "
         }
-        Column(Modifier.padding(vertical=10.dp).fillMaxWidth().spotlight(
-            if(s.busy)Mint else Lime,RoundedCornerShape(26.dp),draft.isNotBlank()).padding(10.dp)){
+        val attachments=rememberAttachmentActions(vm,MAX_ATTACHMENTS-s.attachmentCount)
+        PromptBar(s,draft,composer,attachments,canMention=references.size<5,
+            change={draft=it},mention={openMentions()},
+            model={vm.models()},effort={vm.reasoning()},stop={vm.stop()},
+            send={
+                val command=draft.trimStart().startsWith("/")
+                val message=withReferences(draft,references)
+                if(s.attachmentCount>0){
+                    vm.send(message){draft="";references=emptyList()}
+                }else{
+                    vm.send(message)
+                    if(!command) references=emptyList()
+                    draft=""
+                }
+                deck=false
+                keyboard?.hide()
+            }){
             if(s.attachmentCount>0 || s.preparingAttachments) AttachmentDraft(s,vm)
-            if(references.isNotEmpty()) MentionChips(references){ref ->
-                references=references-ref
-            }
-            BasicTextField(draft,{text ->
-                if(s.ready && references.size<5 && text==draft+"@" && !draft.startsWith('/') &&
-                    (draft.isEmpty() || draft.last().isWhitespace())) openMentions()
-                else draft=text
-            },Modifier.fillMaxWidth().focusRequester(composer).padding(horizontal=9.dp,vertical=12.dp),
-                cursorBrush=SolidColor(Lime),textStyle=TextStyle(color=TextMain,fontSize=17.sp,lineHeight=23.sp),
-                readOnly=s.uploading,maxLines=5,decorationBox={field-> Box {
-                    if(draft.isEmpty()) Text(if(s.attachmentCount==0)"Message Hermes" else "Ask about the attachments…",color=Muted,fontSize=17.sp)
-                    field()
-                } })
-            HorizontalDivider(Modifier.padding(start=7.dp,end=7.dp,bottom=5.dp),color=Color.White.copy(.075f))
-            val idle=s.ready && !s.busy && !s.uploading && !s.changingSetting && !s.preparingAttachments
-            val widthPx=LocalWindowInfo.current.containerSize.width
-            val splitTools=with(LocalDensity.current){ widthPx<385.dp.roundToPx() || fontScale>1.12f }
-            if(splitTools) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                ModelControls(s,vm,idle)
-            }
-            Row(verticalAlignment=Alignment.CenterVertically){
-                AttachmentPicker(vm,MAX_ATTACHMENTS-s.attachmentCount,!s.uploading && !s.preparingAttachments && !draft.trimStart().startsWith("/"))
-                IconButton({draft=if(draft.startsWith('/')) "" else "/"},enabled=s.attachmentCount==0 && (draft.isEmpty() || draft.startsWith("/")),modifier=Modifier.width(38.dp).semantics { contentDescription="Slash commands" }){
-                    Text("/",fontSize=22.sp,fontWeight=FontWeight.Medium)
-                }
-                IconButton({if(deck) deck=false else openMentions()},enabled=s.ready && !s.uploading && references.size<5 && !draft.startsWith("/"),
-                    modifier=Modifier.width(38.dp).semantics {contentDescription="Mention notes or skills"}){
-                    Text("@",fontSize=21.sp,color=if(deck)Lime else Muted)
-                }
-                if(splitTools) Spacer(Modifier.weight(1f)) else ModelControls(s,vm,idle)
-                val stop=s.busy && last?.review==false
-                val enabled=if(stop) s.ready && last!!.admission.isNotEmpty() else idle && (draft.isNotBlank() || s.attachmentCount>0)
-                SubmitButton(stop,enabled) {
-                    if(stop) vm.stop() else {
-                        val command=draft.trimStart().startsWith("/")
-                        val message=withReferences(draft,references)
-                        if(s.attachmentCount>0){
-                            vm.send(message){draft="";references=emptyList()}
-                        }else{
-                            vm.send(message)
-                            if(!command) references=emptyList()
-                            draft=""
-                        }
-                        deck=false
-                        keyboard?.hide()
-                    }
-                }
-            }
+            if(references.isNotEmpty()) MentionChips(references){ref -> references=references-ref }
         }
     }
-}
-
-@Composable private fun RowScope.ModelControls(s:Screen,vm:Pocket,idle:Boolean){
-    Box(Modifier.weight(1f)) {
-        TextButton({vm.models()},enabled=idle,contentPadding=PaddingValues(horizontal=3.dp)){
-            Text(if(s.changingModel)"Switching…" else s.model.substringAfterLast("/").ifBlank { "Model" },
-                Modifier.weight(1f,fill=false),color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Icon(Icons.Default.ArrowDropDown,null,tint=Muted)
-        }
-    }
-    EffortButton(s.effort,s.changingEffort,idle){ vm.reasoning() }
 }
 
 @Composable private fun Exchange(t:Turn,previous:Turn?,activity:String,ready:Boolean,recheck:()->Unit,

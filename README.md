@@ -5,9 +5,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.22/HermesPocket-v0.5.22.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.22" width="302"></a><br>
-  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.22/HermesPocket-v0.5.22.apk">Download APK</a></strong> · Android 8+ · 8.1 MiB · Preview<br>
-  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.22">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
+  <a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.23/HermesPocket-v0.5.23.apk"><img src="docs/download.svg" alt="Download the Android APK for Hermes Pocket v0.5.23" width="302"></a><br>
+  <strong><a href="https://github.com/hzng/hermes-pocket/releases/download/v0.5.23/HermesPocket-v0.5.23.apk">Download APK</a></strong> · Android 8+ · 8.1 MiB · Preview<br>
+  <a href="https://github.com/hzng/hermes-pocket/releases/tag/v0.5.23">Release notes &amp; SHA-256</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">
@@ -71,14 +71,14 @@ A format ID identifies the layout. The short code above a draft identifies a par
 </p>
 
 - **[Chat](docs/phone-guide.md#everyday-use)** · Type `/` for commands or `@` to reference a skill or note. Expand tool activity when you want details. If the connection drops after Send, Pocket checks the original request before offering recovery.
-- **[Photos, files and effort](docs/phone-guide.md#images-and-reasoning)** · Attach up to four photos or documents together, including PDFs. Drag the waveform slider to preview the model’s effort levels, then tap **Apply**. For Muse Ember 1.1, Pocket can also show Meta’s documented levels when Hermes omits them.
+- **[Photos, files and effort](docs/phone-guide.md#images-and-reasoning)** · Tap **+** to attach photos or files, mention notes or skills, or browse commands. Tap the microphone to dictate a draft. Drag the waveform slider to preview the model’s effort levels, then tap **Apply**. For Muse Ember 1.1, Pocket can also show Meta’s documented levels when Hermes omits them.
 - **[Obsidian](docs/phone-guide.md#explore-your-notes)** · Open the tree or graph and edit Markdown. If a note changed elsewhere, reload it or save a copy. Android Share opens a draft for **Ask Hermes** or **Save to Obsidian**.
 - **[Cron](docs/phone-guide.md#cron)** · Review and schedule **Morning inbox**, **Today’s calendar** or **Weekly open tasks**. Check account access first. Jobs run on your host, can use model tokens and start only after you confirm. Read results under **Cron → Replies**.
 - **[Chat alerts](docs/phone-guide.md#shortcuts)** · Enable **Setup → Reply & approval alerts**. Pocket can watch an active chat request for up to 30 minutes while connected. Android background limits can interrupt alerts. Cron results stay in the Replies panel.
 
 ## Sign in from Android
 
-Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.22.
+Already paired? Install the APK over your current version to keep your sign-in and app data. Pocket Notes 1.3 is unchanged across v0.5.15–v0.5.23.
 
 1. **Pi or computer** · Follow the [first-time Tailscale guide](docs/remote-access.md#a-private-access-with-tailscale). If Serve is already running, use `tailscale serve status` to find your HTTPS address ending in `.ts.net`.
 2. **Android** · Connect Tailscale. Open Pocket, choose **Private · Tailscale**, paste the address and tap **Connect to Hermes**.
@@ -181,7 +181,7 @@ Test the optional plugin on Linux with `python3 -B -m unittest discover -s pi`. 
 
 ## Interface and motion
 
-The app adapts public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. The [component review](design/React-Bits-review.md) covers the full public source snapshot. [Mention Deck](https://reactbits.dev/micro/mention-deck), [Branched Menu](https://reactbits.dev/micro/branched-menu) and [Aero Shards](https://reactbits.dev/backgrounds/aero-shards) inspired the composer and vault. The effort picker adapts [Wake Slider](https://reactbits.dev/micro/wake-slider) with a native slider and a waveform that responds as you drag. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
+The app adapts public [React Bits](https://reactbits.dev/get-started/index) patterns directly in Kotlin. [Prompt Bar](https://reactbits.dev/micro/prompt-bar) inspired the source menu, voice shortcut, and glow at maximum effort. The [component review](design/React-Bits-review.md) covers the full public source snapshot. [Mention Deck](https://reactbits.dev/micro/mention-deck), [Branched Menu](https://reactbits.dev/micro/branched-menu) and [Aero Shards](https://reactbits.dev/backgrounds/aero-shards) inspired the composer and vault. The effort picker adapts [Wake Slider](https://reactbits.dev/micro/wake-slider) with a native slider and a waveform that responds as you drag. See PocketMotion.kt for the sign-in waves, gradient text, button highlight, animated working label and the arrow-to-stop morph. Reply.kt renders the collapsible trace, command suggestions, source stack and reply transitions. No WebView or JavaScript runtime receives chat text or sign-in tokens. React Bits and Open Mascot license notices are in the design folder and APK assets.
 
 Output supports headings, simple numbered and bulleted lists, quotes, bold, inline code, copyable fenced code, and labeled web links. It is a Markdown subset. Unsupported syntax may appear literally. Source initials are local. Expanding sources shows destination hosts. Only following a link opens the browser. The working timer measures elapsed time on the phone since Send, including disconnection.
 

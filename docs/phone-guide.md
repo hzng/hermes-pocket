@@ -1,6 +1,6 @@
 # Hermes Pocket on Android
 
-Install the [v0.5.22 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.22/HermesPocket-v0.5.22.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
+Install the [v0.5.23 APK](https://github.com/hzng/hermes-pocket/releases/download/v0.5.23/HermesPocket-v0.5.23.apk) over an older Pocket build to keep its data. If already paired over Tailscale, keep your current address and sign-in. For a new phone, follow [remote access](remote-access.md) and choose **Private · Tailscale**.
 
 ## Everyday use
 
@@ -19,7 +19,13 @@ The [Android migration and paging code](../app/src/main/java/dev/hermes/pocket/T
 
 ## Images and reasoning
 
-Tap the **paperclip** and choose **Photos** or **Files**. Select items in the Android picker and confirm to add them to your draft. You can mix photos and files with up to four attachments total. Tap **×** to remove an item. Type a question and tap **Send**.
+Tap **+** to add a source. Choose **Notes & skills** to mention a vault note or enabled skill, or **Slash commands** in an empty draft to browse Hermes actions. You can still type `@` or `/` directly.
+
+Tap the **microphone** to dictate. Android’s speech recognizer returns editable text that Pocket adds to the end of the draft. Canceling preserves the draft. Review it before tapping **Send**. Offline recognition is requested, but [your speech service](https://developer.android.com/reference/android/speech/RecognizerIntent#EXTRA_PREFER_OFFLINE) may still process audio online. If no recognizer is installed, try voice typing on your keyboard.
+
+<img src="prompt-bar.png" width="280" alt="The source menu above the Android prompt bar">
+
+Tap **+** and choose **Photos** or **Files**. Select items in the Android picker and confirm to add them to your draft. You can mix photos and files with up to four attachments total. Tap **×** to remove an item. Type a question and tap **Send**.
 
 **Files** accepts PDFs, Word and Excel documents, CSV, Markdown, plain text and other formats that Android can open for selection. Each file can be up to 16 MiB. Hermes reads files with the tools available on your host. Scanned PDFs may require OCR. Without a caption, Pocket asks Hermes to summarize the files or describe the photos.
 
@@ -53,7 +59,7 @@ If Hermes rejects a choice, Pocket shows a reason such as `permission_denied` or
 
 - **Chat** keeps a single timeline on this phone. Tap a faint tool row to expand it or tap a link label to open its destination. Check the destination host in Sources when unsure. Type `/` for live suggestions. Use `/model` for this session, `/connectors` for connected services, `/compress` to summarize context or `/new` to start fresh. Some interactive commands require the Webapp.
 - **Library → Skills** searches the current library and opens skill instructions. Confirming a toggle changes that skill on the Pi for this profile. Other clients can be affected.
-- Tap **@** or type `@` at the start of a word to search loaded note paths and enabled skills. Add up to five, tap a chip to remove it, and press Send to share the names and paths as text. Hermes can use its own configured tools to read the referenced notes.
+- Tap **+ → Notes & skills** or type `@` at the start of a word to search loaded note paths and enabled skills. Add up to five, tap a chip to remove it, and press Send to share the names and paths as text. Hermes can use its own configured tools to read the referenced notes.
 - Tap the **mascot at the top left of Chat** or use `/vault`. **Vault** browses, creates and edits Markdown after the one-time setup below. Search filters loaded paths. Load more for larger vaults. Save before leaving the app. An unsaved draft can survive tab changes but can be lost if Android stops the process.
 - **Setup** shows connection details, checks provider readiness on request, changes the session model and offers a separate confirmed default for new chats. Keep provider sign-in and advanced settings on the host or in its Webapp. Pocket has no general remote shell.
 - **Android Share** accepts plain text, including URLs. Choose Hermes Pocket, then **Ask Hermes** or **Save to Obsidian**. Review the draft before pressing Send or Save. An existing note draft must be closed before creating another.
@@ -178,8 +184,8 @@ Chat history sync, Vault, Save to Obsidian and Optimize Agent use this [optional
 2. SSH to the Pi as the same Linux user that runs Hermes. Use the correct `HERMES_HOME` if you selected a non-default profile. Run these commands without sudo.
 
 ```bash
-curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.22/pocketnotes-v0.5.22.pyz
-echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.22.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.22.pyz
+curl -fLO https://github.com/hzng/hermes-pocket/releases/download/v0.5.23/pocketnotes-v0.5.23.pyz
+echo 'fa538ea7e8befc733cd5f6f90184891b3927cc787d0c58e231a0f043f5708d94  pocketnotes-v0.5.23.pyz' | sha256sum -c - && python3 pocketnotes-v0.5.23.pyz
 ```
 
 3. Check the vault shown by the installer. When Hermes has no configured vault, press Enter for the suggested fallback or type the full vault path. Type `install` to confirm. The plugin goes under `$HERMES_HOME/plugins/pocketnotes`. The installer keeps your history, the vault contents and the Hermes configuration intact.

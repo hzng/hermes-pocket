@@ -11,8 +11,8 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 31
-        versionName = "0.5.22"
+        versionCode = 32
+        versionName = "0.5.23"
         val mapsKey = providers.gradleProperty("POCKET_MAPS_KEY")
             .orElse(providers.environmentVariable("POCKET_MAPS_KEY")).orNull.orEmpty().trim()
         manifestPlaceholders["pocketMapsKey"] = mapsKey

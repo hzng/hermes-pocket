@@ -150,11 +150,16 @@ private val arrow=floatArrayOf(12f,4f,19f,11f,12.35f,4.35f,12.35f,20f,11.65f,20f
 private val square=floatArrayOf(12f,6f,18f,6f,18f,12f,18f,18f,6f,18f,6f,12f,6f,6f)
 @Composable
 internal fun SubmitButton(stop:Boolean,enabled:Boolean,act:()->Unit) {
-    val morph by animateFloatAsState(if(stop)1f else 0f,tween(320,easing=CubicBezierEasing(.77f,0f,.175f,1f)),label="Send or stop")
+    val morph by animateFloatAsState(if(stop)1f else 0f,
+        if(motionAllowed())tween(240,easing=CubicBezierEasing(.77f,0f,.175f,1f)) else snap(),label="Send or stop")
     val path=remember { Path() }
-    val fill=if(enabled) Lime else Color(0xFF394944)
+    val fill=if(enabled)Lime else Color.White.copy(.11f)
     IconButton(onClick=act,enabled=enabled,modifier=Modifier.size(48.dp)
-        .clip(CircleShape).background(Brush.linearGradient(listOf(lerp(fill,Color.White,.10f),if(enabled)Color(0xFF97ECB1) else fill)))
+        .drawBehind {
+            val inset=4.dp.toPx()
+            drawRoundRect(fill,Offset(inset,inset),Size(size.width-2*inset,size.height-2*inset),
+                CornerRadius(13.dp.toPx()))
+        }
         .semantics { contentDescription=if(stop)"Stop" else "Send" }){
         Canvas(Modifier.size(24.dp)){
             val progress=morph
@@ -165,7 +170,11 @@ internal fun SubmitButton(stop:Boolean,enabled:Boolean,act:()->Unit) {
             for(i in 2..12 step 2) path.lineTo(mix(i),mix(i+1))
             path.close()
             val color=if(enabled)Ink else Color(0xFFD0DFD7)
-            withTransform({ scale(1-.17f*sin(PI.toFloat()*progress),1f) }){
+            withTransform({
+                val phase=sin(PI.toFloat()*progress)
+                rotate(if(stop)8f*phase else -8f*phase)
+                scale(1-.12f*phase,1+.12f*phase)
+            }){
                 drawPath(path,color)
                 drawPath(path,color,style=Stroke(1.65f*px,join=StrokeJoin.Round))
             }
